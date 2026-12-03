@@ -4,6 +4,12 @@ import { AppError } from '../errors.js';
 
 export type AttractionFilter = 'all' | 'pending' | 'confirmed' | 'none';
 
+type AttractionListQueryParams = {
+  limit: number;
+  offset: number;
+  qLike?: string;
+};
+
 export function buildAttractionListQuery(input: {
   q?: string;
   filter?: AttractionFilter;
@@ -16,7 +22,7 @@ export function buildAttractionListQuery(input: {
   const q = (input.q || '').trim();
 
   const where: string[] = [];
-  const params: Record<string, unknown> = {
+  const params: AttractionListQueryParams = {
     limit: pageSize,
     offset: (page - 1) * pageSize,
   };
