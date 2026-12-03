@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { buildAttractionListQuery } from '../src/services/attractions.js';
+import {
+  buildAttractionCountQuery,
+  buildAttractionListQuery,
+} from '../src/services/attractions.js';
 
 describe('buildAttractionListQuery', () => {
   it('applies pending filter', () => {
@@ -14,5 +17,14 @@ describe('buildAttractionListQuery', () => {
     const { sql } = buildAttractionListQuery({ page: 2, pageSize: 50 });
     expect(sql).not.toMatch(/HAVING/);
     expect(sql).toMatch(/LIMIT :limit OFFSET :offset/);
+  });
+});
+
+describe('buildAttractionCountQuery', () => {
+  it('wraps filtered groups for total', () => {
+    const { sql, params } = buildAttractionCountQuery({ q: '故宫', filter: 'pending' });
+    expect(sql).toMatch(/SELECT COUNT\(\*\) AS total FROM/i);
+    expect(sql).toMatch(/pending_count > 0/);
+    expect(params.qLike).toBe('%故宫%');
   });
 });

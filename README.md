@@ -1,11 +1,11 @@
 # sugo-images-db
 
-TypeScript / Express 景点图库：从 xlsx 导入常用景点、本地上传与人工审核（pending → confirmed / rejected），并按中英文名只读查询已确认图片。图片保存在 `uploads/` 目录，由 Express 静态服务对外提供。
+TypeScript / Express 景点图库：从 xlsx 导入常用景点、本地上传 / Pexels·Unsplash 拉取与人工审核（pending → confirmed / rejected），并按中英文名只读查询已确认图片。图片保存在 `uploads/` 目录，由 Express 静态服务对外提供。
 
 ## 本地启动
 
 ```bash
-cp .env.example .env   # 填入 RDS；可选填 OSS
+cp .env.example .env   # 填入 RDS；可选填 OSS；图库拉取需 Pexels/Unsplash keys
 npm install
 npm run migrate
 npm run import:attractions
@@ -30,30 +30,46 @@ npm run dev
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | MySQL 连通性与 OSS 探测 |
-| GET | `/api/attractions` | 列表；`q`、`filter`（`all` / `pending` / `confirmed` / `none`）、`page`、`pageSize` |
+| GET | `/api/attractions` | 列表；返回 `items`、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize` |
 | GET | `/api/attractions/:qid` | 景点详情；`includeRejected=1` 含已拒绝图 |
 | POST | `/api/attractions/:qid/images` | 上传图片（multipart `file` + 元数据字段） |
+| POST | `/api/attractions/:qid/images/from-stock` | 从 Pexels/Unsplash 结果下载入库（pending） |
+| GET | `/api/stock/search?q=&providers=` | 图库检索；`providers=pexels,unsplash` |
 | POST | `/api/images/:id/confirm` | 确认图片 |
 | POST | `/api/images/:id/reject` | 拒绝图片 |
 | GET | `/api/v1/lookup?name=` | 按中/英文名匹配景点，**仅返回 `confirmed` 图片**（最多 5 个景点、每景点最多 10 张图） |
 
+`stats.annotated`：至少有一张 `confirmed` 图的景点数。顶栏展示为 `已标注 annotated/attractions`。
+
 写接口挂载 `optionalAuth` 中间件；本期不校验 JWT，始终放行。
 
-错误响应形如 `{ "error": { "code": "...", "message": "..." } }`，常见状态码：400 校验、404 未找到、413 超大文件、415 不支持的 MIME、500 内部错误。
+错误响应形如 `{ "error": { "code": "...", "message": "..." } }`，常见状态码：400 校验、404 未找到、413 超大文件、415 不支持的 MIME、500/502 内部或上游错误。
+
+## 图库拉取环境变量
+
+| 变量 | 说明 |
+|------|------|
+| `UNSPLASH_ACCESS_KEY` | Unsplash 搜索必需 |
+| `UNSPLASH_APPLICATION_ID` / `UNSPLASH_SECRET_KEY` | 可选预留 |
+| `PEXELS_API_KEY_1`（及 `_2`…） | 至少一个；按数字后缀轮询 |
+| `SEARCH_PEXELS_PER_PAGE` | 默认 5（1–80） |
+| `SEARCH_UNSPLASH_PER_PAGE` | 默认 5（1–30） |
+
+拉取入库后仍为 **pending**，需人工确认；元数据自动填 `source_platform` / `author` / `license` 等。
 
 ## 上传限制
 
 - **格式**：`image/jpeg`、`image/png`、`image/webp`
-- **大小**：单文件最大 **10MB**（multer `limits.fileSize`）
-- **必填元数据**：`source_platform`、`author`、`license`、`commercial_ok`（布尔）
+- **大小**：单文件最大 **10MB**
+- **必填元数据**（本地上传）：`source_platform`、`author`、`license`、`commercial_ok`
 - **可选**：`source_url`、`attribution_required`、`notes`
-- 新上传状态为 **pending**，经 confirm 后才出现在 lookup 中
+- 新图状态为 **pending**，经 confirm 后才出现在 lookup 中
 
 ## 本期非目标
 
-- Pexels 或其它外部图库自动拉取
 - 将图片正式写入 OSS（仅 health 探测连通性）
 - 登录 / JWT 强制鉴权（仅预留钩子）
+- SerpApi / Google 图搜
 - 多租户、批量自动审核、CDN 分发策略
 
 ## 测试

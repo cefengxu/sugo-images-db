@@ -6,6 +6,25 @@ function num(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function clampPerPage(name: string, fallback: number, max: number): number {
+  const parsed = parseInt(process.env[name] ?? String(fallback), 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(1, parsed));
+}
+
+export function collectPexelsApiKeys(): string[] {
+  const entries: { order: number; key: string }[] = [];
+  for (const [name, value] of Object.entries(process.env)) {
+    const m = /^PEXELS_API_KEY_(\d+)$/.exec(name);
+    if (!m || value == null) continue;
+    const key = String(value).trim();
+    if (!key) continue;
+    entries.push({ order: Number.parseInt(m[1], 10), key });
+  }
+  entries.sort((a, b) => a.order - b.order);
+  return entries.map((e) => e.key);
+}
+
 export const config = {
   host: process.env.HOST || '0.0.0.0',
   port: num(process.env.PORT, 1016),
@@ -25,6 +44,13 @@ export const config = {
     publicEndpoint: process.env.OSS_PUBLIC_ENDPOINT || '',
     accessKeyId: process.env.OSS_ACCESS_KEY_ID || '',
     accessKeySecret: process.env.OSS_ACCESS_KEY_SECRET || '',
+  },
+  stock: {
+    unsplashAccessKey: process.env.UNSPLASH_ACCESS_KEY?.trim() || '',
+    unsplashApplicationId: process.env.UNSPLASH_APPLICATION_ID?.trim() || '',
+    unsplashSecretKey: process.env.UNSPLASH_SECRET_KEY?.trim() || '',
+    searchPexelsPerPage: clampPerPage('SEARCH_PEXELS_PER_PAGE', 5, 80),
+    searchUnsplashPerPage: clampPerPage('SEARCH_UNSPLASH_PER_PAGE', 5, 30),
   },
 };
 

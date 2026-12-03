@@ -10,6 +10,9 @@ const state = {
   detail: null,
   pending: [],
   pendingIndex: 0,
+  total: 0,
+  totalPages: 0,
+  stats: { attractions: 0, annotated: 0 },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -118,10 +121,25 @@ function syncFocusClass() {
   if (focused) focused.scrollIntoView({ block: 'nearest' });
 }
 
-function updatePager(items) {
-  $('#page-info').textContent = String(state.page);
-  $('#prev-page').disabled = state.page <= 1;
-  $('#next-page').disabled = items.length < PAGE_SIZE;
+function updateProgress() {
+  const el = $('#progress');
+  if (!el) return;
+  const annotated = Number(state.stats.annotated) || 0;
+  const attractions = Number(state.stats.attractions) || 0;
+  el.textContent = `已标注 ${annotated}/${attractions}`;
+}
+
+function updatePager() {
+  const totalPages = Number(state.totalPages) || 0;
+  const page = Number(state.page) || 1;
+  $('#page-info').textContent = `第 ${page} / ${totalPages} 页 · ${Number(state.total) || 0} 条`;
+  $('#prev-page').disabled = page <= 1 || totalPages === 0;
+  $('#next-page').disabled = totalPages === 0 || page >= totalPages;
+  const jump = $('#page-jump');
+  if (jump) {
+    jump.value = String(page);
+    jump.max = String(Math.max(1, totalPages));
+  }
 }
 
 async function loadList(page = state.page) {
@@ -139,12 +157,18 @@ async function loadList(page = state.page) {
   try {
     const data = await fetchJson(`/api/attractions?${params}`);
     const items = data.items || [];
+    state.total = Number(data.total) || 0;
+    state.totalPages = Number(data.totalPages) || 0;
+    state.stats = data.stats || { attractions: 0, annotated: 0 };
     if (state.focusIndex >= items.length) state.focusIndex = items.length ? items.length - 1 : -1;
     renderListItems(items);
-    updatePager(items);
+    updatePager();
+    updateProgress();
   } catch (err) {
     list.innerHTML = `<p class="list-status">列表失败: ${escapeHtml(err.message)}</p>`;
-    updatePager([]);
+    state.total = 0;
+    state.totalPages = 0;
+    updatePager();
   }
 }
 
@@ -255,10 +279,128 @@ function renderDetail(data) {
   }
   side.appendChild(confirmedList);
 
-  side.appendChild(uploadForm(a.wikidata_qid));
+  side.appendChild(ingestPanel(a));
   review.appendChild(side);
 
   detail.appendChild(body);
+}
+
+function ingestPanel(attraction) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ingest';
+
+  const actions = document.createElement('div');
+  actions.className = 'ingest-actions';
+
+  const uploadDetails = uploadForm(attraction.wikidata_qid);
+  const stockDetails = stockFetchPanel(attraction);
+
+  actions.append(
+    Object.assign(document.createElement('span'), {
+      className: 'section-label',
+      textContent: '入库',
+    }),
+  );
+  wrap.appendChild(actions);
+  wrap.appendChild(uploadDetails);
+  wrap.appendChild(stockDetails);
+  return wrap;
+}
+
+function stockFetchPanel(attraction) {
+  const wrap = document.createElement('details');
+  wrap.className = 'stock-panel';
+  wrap.innerHTML = `<summary>拉取图库</summary>`;
+
+  const defaultQ = (attraction.name_en || attraction.name_zh || '').trim();
+  const body = document.createElement('div');
+  body.innerHTML = `
+    <div class="stock-panel__tools">
+      <input type="search" class="input stock-q" value="${escapeHtml(defaultQ)}" placeholder="检索关键词" />
+      <button type="button" class="btn btn--primary stock-search-btn">搜索</button>
+    </div>
+    <div class="stock-panel__providers">
+      <label><input type="checkbox" class="stock-pexels" checked /> Pexels</label>
+      <label><input type="checkbox" class="stock-unsplash" checked /> Unsplash</label>
+    </div>
+    <div class="stock-grid"></div>
+  `;
+  wrap.appendChild(body);
+
+  const grid = body.querySelector('.stock-grid');
+  const runSearch = async () => {
+    const q = body.querySelector('.stock-q').value.trim();
+    if (!q) {
+      toast('请填写检索关键词', true);
+      return;
+    }
+    const providers = [];
+    if (body.querySelector('.stock-pexels').checked) providers.push('pexels');
+    if (body.querySelector('.stock-unsplash').checked) providers.push('unsplash');
+    if (!providers.length) {
+      toast('请至少选择一个图源', true);
+      return;
+    }
+    grid.innerHTML = '<p class="list-status">检索中…</p>';
+    try {
+      const data = await fetchJson(
+        `/api/stock/search?q=${encodeURIComponent(q)}&providers=${encodeURIComponent(providers.join(','))}`,
+      );
+      renderStockResults(grid, attraction.wikidata_qid, data.results || []);
+    } catch (err) {
+      grid.innerHTML = `<p class="list-status">检索失败: ${escapeHtml(err.message)}</p>`;
+    }
+  };
+
+  body.querySelector('.stock-search-btn').addEventListener('click', runSearch);
+  body.querySelector('.stock-q').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runSearch();
+    }
+  });
+
+  return wrap;
+}
+
+function renderStockResults(grid, qid, results) {
+  grid.innerHTML = '';
+  if (!results.length) {
+    grid.innerHTML = '<p class="list-status">无结果</p>';
+    return;
+  }
+  for (const item of results) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stock-card';
+    btn.innerHTML = `
+      <img src="${escapeHtml(item.thumbnail || item.image)}" alt="" loading="lazy" />
+      <p class="stock-card__meta">${escapeHtml(item.provider)} · ${escapeHtml(item.author || '')}</p>
+    `;
+    btn.addEventListener('click', () => importStock(qid, item));
+    grid.appendChild(btn);
+  }
+}
+
+async function importStock(qid, item) {
+  try {
+    await fetchJson(`/api/attractions/${encodeURIComponent(qid)}/images/from-stock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: item.provider,
+        imageUrl: item.image,
+        pageUrl: item.pageUrl,
+        author: item.author,
+        authorUrl: item.authorUrl,
+        downloadLocation: item.downloadLocation,
+      }),
+    });
+    toast(`已从 ${item.provider} 拉入待审`);
+    await refreshAfterMutation(qid);
+  } catch (err) {
+    toast(`拉取失败: ${err.message}`, true);
+  }
 }
 
 function paintHero(hero) {
@@ -569,8 +711,26 @@ function bindEvents() {
   });
 
   $('#next-page').addEventListener('click', () => {
+    if (state.totalPages && state.page < state.totalPages) {
+      state.focusIndex = 0;
+      loadList(state.page + 1);
+    }
+  });
+
+  $('#jump-page')?.addEventListener('click', () => {
+    const raw = Number($('#page-jump').value);
+    if (!Number.isFinite(raw) || raw < 1) {
+      toast('请输入有效页码', true);
+      return;
+    }
+    const max = Math.max(1, Number(state.totalPages) || 1);
+    const page = Math.min(max, Math.floor(raw));
     state.focusIndex = 0;
-    loadList(state.page + 1);
+    loadList(page);
+  });
+
+  $('#page-jump')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') $('#jump-page')?.click();
   });
 
   bindKeys();

@@ -16,6 +16,7 @@
     <div class="app">
       <header class="chrome">
         <h1 class="chrome__title">景点图库</h1>
+        <p id="progress" class="chrome__progress" title="已标注景点 / 全部景点">已标注 —/—</p>
         <p id="health" class="chrome__health" aria-live="polite">检测中…</p>
         <p class="chrome__keys" title="快捷键">
           <kbd>/</kbd>搜 <kbd>j</kbd>/<kbd>k</kbd>列表 <kbd>Enter</kbd>打开
@@ -45,8 +46,13 @@
           <div id="list" class="rail__list" role="listbox" aria-label="景点"></div>
           <nav class="rail__pager" aria-label="分页">
             <button type="button" id="prev-page" class="btn btn--secondary" disabled>上页</button>
-            <span id="page-info" class="rail__page">1</span>
+            <span id="page-info" class="rail__page">第 0 / 0 页</span>
             <button type="button" id="next-page" class="btn btn--secondary" disabled>下页</button>
+            <label class="rail__jump">
+              <span class="visually-hidden">跳转页码</span>
+              <input id="page-jump" class="input input--page" type="number" min="1" step="1" value="1" />
+              <button type="button" id="jump-page" class="btn btn--secondary">跳转</button>
+            </label>
           </nav>
         </aside>
 

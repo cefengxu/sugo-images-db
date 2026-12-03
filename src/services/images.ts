@@ -87,6 +87,20 @@ export async function savePendingImage(opts: {
   return { id: result.insertId, file_path: rel.replace(/\\/g, '/') };
 }
 
+export async function savePendingImageFromBuffer(opts: {
+  qid: string;
+  buffer: Buffer;
+  mime: string;
+  meta: ReturnType<typeof parseImageMeta>;
+}) {
+  const file = {
+    buffer: opts.buffer,
+    mimetype: opts.mime,
+    size: opts.buffer.length,
+  } as Express.Multer.File;
+  return savePendingImage({ qid: opts.qid, file, meta: opts.meta });
+}
+
 export async function setImageStatus(id: number, status: 'confirmed' | 'rejected') {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT id FROM attraction_images WHERE id = :id`,

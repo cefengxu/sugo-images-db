@@ -3,7 +3,9 @@ import multer from 'multer';
 import { asyncHandler, AppError } from '../errors.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { parseImageMeta, savePendingImage } from '../services/images.js';
+import { importStockImage } from '../services/stockImport.js';
 import { getAttraction, listAttractions, type AttractionFilter } from '../services/attractions.js';
+import type { StockProvider } from '../stock/types.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -48,6 +50,25 @@ attractionsRouter.post(
     if (!req.file) throw new AppError(400, 'VALIDATION', 'file required');
     const meta = parseImageMeta(req.body || {});
     const saved = await savePendingImage({ qid: req.params.qid, file: req.file, meta });
+    res.status(201).json(saved);
+  }),
+);
+
+attractionsRouter.post(
+  '/:qid/images/from-stock',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const provider = String(body.provider || '') as StockProvider;
+    const saved = await importStockImage({
+      qid: req.params.qid,
+      provider,
+      imageUrl: String(body.imageUrl || ''),
+      pageUrl: body.pageUrl ? String(body.pageUrl) : undefined,
+      author: body.author ? String(body.author) : undefined,
+      authorUrl: body.authorUrl ? String(body.authorUrl) : undefined,
+      downloadLocation: body.downloadLocation ? String(body.downloadLocation) : undefined,
+    });
     res.status(201).json(saved);
   }),
 );

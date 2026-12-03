@@ -13,10 +13,12 @@
   },
   "dependencies": {
     "ali-oss": "^6.23.0",
+    "axios": "^1.22.0",
     "dotenv": "^16.6.1",
     "express": "^4.19.2",
     "multer": "^1.4.5-lts.1",
     "mysql2": "^3.22.3",
+    "unsplash-js": "^7.0.20",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
