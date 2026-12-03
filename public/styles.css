@@ -363,9 +363,9 @@ kbd {
 
 .stock-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 6px;
-  max-height: 240px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  max-height: min(52vh, 480px);
   overflow: auto;
 }
 
@@ -382,14 +382,21 @@ kbd {
   color: inherit;
 }
 
-.stock-card:hover {
+.stock-card:hover:not(:disabled) {
   background: var(--sheet);
   box-shadow: inset 0 0 0 2px var(--crimson);
 }
 
+.stock-card--imported,
+.stock-card:disabled {
+  opacity: 0.72;
+  cursor: default;
+  box-shadow: inset 0 0 0 2px var(--ink-soft);
+}
+
 .stock-card img {
   width: 100%;
-  height: 72px;
+  height: 120px;
   object-fit: cover;
   display: block;
   background: var(--paper-deep);

@@ -13,7 +13,26 @@ const state = {
   total: 0,
   totalPages: 0,
   stats: { attractions: 0, annotated: 0 },
+  stockOpen: false,
+  stockQ: '',
+  stockProviders: ['pexels', 'unsplash'],
+  stockResults: [],
+  stockQid: null,
+  stockImportedKeys: [],
 };
+
+function stockItemKey(item) {
+  return `${item.provider}::${item.image}`;
+}
+
+function clearStockCache() {
+  state.stockOpen = false;
+  state.stockQ = '';
+  state.stockProviders = ['pexels', 'unsplash'];
+  state.stockResults = [];
+  state.stockQid = null;
+  state.stockImportedKeys = [];
+}
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -308,11 +327,21 @@ function ingestPanel(attraction) {
 }
 
 function stockFetchPanel(attraction) {
+  const qid = attraction.wikidata_qid;
   const wrap = document.createElement('details');
   wrap.className = 'stock-panel';
   wrap.innerHTML = `<summary>拉取图库</summary>`;
 
-  const defaultQ = (attraction.name_en || attraction.name_zh || '').trim();
+  const cachedForQid = state.stockQid === qid;
+  const defaultQ = cachedForQid && state.stockQ
+    ? state.stockQ
+    : (attraction.name_en || attraction.name_zh || '').trim();
+  const providers = cachedForQid && state.stockProviders.length
+    ? state.stockProviders
+    : ['pexels', 'unsplash'];
+
+  if (cachedForQid && state.stockOpen) wrap.open = true;
+
   const body = document.createElement('div');
   body.innerHTML = `
     <div class="stock-panel__tools">
@@ -320,33 +349,61 @@ function stockFetchPanel(attraction) {
       <button type="button" class="btn btn--primary stock-search-btn">搜索</button>
     </div>
     <div class="stock-panel__providers">
-      <label><input type="checkbox" class="stock-pexels" checked /> Pexels</label>
-      <label><input type="checkbox" class="stock-unsplash" checked /> Unsplash</label>
+      <label><input type="checkbox" class="stock-pexels"${providers.includes('pexels') ? ' checked' : ''} /> Pexels</label>
+      <label><input type="checkbox" class="stock-unsplash"${providers.includes('unsplash') ? ' checked' : ''} /> Unsplash</label>
     </div>
     <div class="stock-grid"></div>
   `;
   wrap.appendChild(body);
 
   const grid = body.querySelector('.stock-grid');
+
+  const syncProvidersFromUi = () => {
+    const next = [];
+    if (body.querySelector('.stock-pexels').checked) next.push('pexels');
+    if (body.querySelector('.stock-unsplash').checked) next.push('unsplash');
+    state.stockProviders = next;
+    state.stockQid = qid;
+  };
+
+  wrap.addEventListener('toggle', () => {
+    if (state.stockQid && state.stockQid !== qid) return;
+    state.stockOpen = wrap.open;
+    state.stockQid = qid;
+    state.stockQ = body.querySelector('.stock-q').value.trim();
+    syncProvidersFromUi();
+  });
+
+  body.querySelector('.stock-q').addEventListener('input', () => {
+    state.stockQ = body.querySelector('.stock-q').value.trim();
+    state.stockQid = qid;
+  });
+  body.querySelector('.stock-pexels').addEventListener('change', syncProvidersFromUi);
+  body.querySelector('.stock-unsplash').addEventListener('change', syncProvidersFromUi);
+
   const runSearch = async () => {
     const q = body.querySelector('.stock-q').value.trim();
     if (!q) {
       toast('请填写检索关键词', true);
       return;
     }
-    const providers = [];
-    if (body.querySelector('.stock-pexels').checked) providers.push('pexels');
-    if (body.querySelector('.stock-unsplash').checked) providers.push('unsplash');
-    if (!providers.length) {
+    syncProvidersFromUi();
+    if (!state.stockProviders.length) {
       toast('请至少选择一个图源', true);
       return;
     }
     grid.innerHTML = '<p class="list-status">检索中…</p>';
     try {
       const data = await fetchJson(
-        `/api/stock/search?q=${encodeURIComponent(q)}&providers=${encodeURIComponent(providers.join(','))}`,
+        `/api/stock/search?q=${encodeURIComponent(q)}&providers=${encodeURIComponent(state.stockProviders.join(','))}`,
       );
-      renderStockResults(grid, attraction.wikidata_qid, data.results || []);
+      state.stockQ = q;
+      state.stockQid = qid;
+      state.stockOpen = true;
+      state.stockResults = data.results || [];
+      state.stockImportedKeys = [];
+      wrap.open = true;
+      renderStockResults(grid, qid, state.stockResults);
     } catch (err) {
       grid.innerHTML = `<p class="list-status">检索失败: ${escapeHtml(err.message)}</p>`;
     }
@@ -360,6 +417,10 @@ function stockFetchPanel(attraction) {
     }
   });
 
+  if (cachedForQid && state.stockResults.length) {
+    renderStockResults(grid, qid, state.stockResults);
+  }
+
   return wrap;
 }
 
@@ -370,19 +431,25 @@ function renderStockResults(grid, qid, results) {
     return;
   }
   for (const item of results) {
+    const key = stockItemKey(item);
+    const imported = state.stockImportedKeys.includes(key);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'stock-card';
+    btn.className = 'stock-card' + (imported ? ' stock-card--imported' : '');
+    btn.disabled = imported;
     btn.innerHTML = `
       <img src="${escapeHtml(item.thumbnail || item.image)}" alt="" loading="lazy" />
-      <p class="stock-card__meta">${escapeHtml(item.provider)} · ${escapeHtml(item.author || '')}</p>
+      <p class="stock-card__meta">${escapeHtml(item.provider)} · ${escapeHtml(item.author || '')}${imported ? ' · 已入待审' : ''}</p>
     `;
-    btn.addEventListener('click', () => importStock(qid, item));
+    if (!imported) {
+      btn.addEventListener('click', () => importStock(qid, item));
+    }
     grid.appendChild(btn);
   }
 }
 
 async function importStock(qid, item) {
+  const key = stockItemKey(item);
   try {
     await fetchJson(`/api/attractions/${encodeURIComponent(qid)}/images/from-stock`, {
       method: 'POST',
@@ -396,6 +463,9 @@ async function importStock(qid, item) {
         downloadLocation: item.downloadLocation,
       }),
     });
+    if (!state.stockImportedKeys.includes(key)) state.stockImportedKeys.push(key);
+    state.stockOpen = true;
+    state.stockQid = qid;
     toast(`已从 ${item.provider} 拉入待审`);
     await refreshAfterMutation(qid);
   } catch (err) {
@@ -599,6 +669,9 @@ async function refreshAfterMutation(qid) {
 }
 
 async function selectDetail(qid, opts = {}) {
+  if (state.stockQid && state.stockQid !== qid) {
+    clearStockCache();
+  }
   state.selectedQid = qid;
   if (!opts.keepFocus) {
     const idx = state.items.findIndex((i) => i.wikidata_qid === qid);
@@ -610,7 +683,7 @@ async function selectDetail(qid, opts = {}) {
 
   try {
     const data = await fetchJson(`/api/attractions/${encodeURIComponent(qid)}`);
-    state.pendingIndex = 0;
+    if (!opts.keepFocus) state.pendingIndex = 0;
     renderDetail(data);
   } catch (err) {
     detail.innerHTML = `<div class="stage__empty"><p>详情失败: ${escapeHtml(err.message)}</p></div>`;
