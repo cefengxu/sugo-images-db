@@ -33,6 +33,7 @@
 - API：Express + `mysql2`
 - 前端：轻量静态页（Vite 或等价），视觉对齐 `/root/mk2html/DESIGN.md` 紧凑纸质风
 - 存储：RDS MySQL（`.env`）；图片文件 `uploads/`
+- 默认端口：`1016`（可用环境变量 `PORT` 覆盖）
 - 鉴权：预留 middleware + `JWT_SECRET`，本期写操作默认放行
 
 不采用 Next.js 全栈或 Hono+React SPA：与周边 `tripgen` 栈不一致，对本期手动工具过重。
