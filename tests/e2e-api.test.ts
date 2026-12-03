@@ -1,0 +1,122 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import '../src/config.js';
+import { config } from '../src/config.js';
+import { pool } from '../src/db.js';
+import { createApp } from '../src/app.js';
+
+const QID = 'QTEST_E2E';
+const NAME_ZH = 'E2E冒烟测试景点';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const meta = {
+  source_platform: 'e2e',
+  author: 'smoke',
+  license: 'CC0',
+  commercial_ok: 'true',
+  attribution_required: 'false',
+};
+
+describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
+  const app = createApp();
+  let confirmedImageId: number;
+  let rejectedImageId: number;
+
+  beforeAll(async () => {
+    await pool.query(
+      `INSERT INTO attractions (wikidata_qid, name_zh, name_en)
+       VALUES (:qid, :name_zh, :name_en)
+       ON DUPLICATE KEY UPDATE name_zh = VALUES(name_zh), name_en = VALUES(name_en)`,
+      { qid: QID, name_zh: NAME_ZH, name_en: 'E2E Smoke Attraction' },
+    );
+  });
+
+  afterAll(async () => {
+    await pool.query(`DELETE FROM attractions WHERE wikidata_qid = :qid`, { qid: QID });
+    await fs.rm(path.resolve(config.uploadDir, QID), { recursive: true, force: true });
+  });
+
+  it('POST upload missing meta fields returns 400', async () => {
+    const res = await request(app)
+      .post(`/api/attractions/${QID}/images`)
+      .attach('file', PNG, { filename: 'tiny.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error?.code).toBe('VALIDATION');
+  });
+
+  it('uploads 1x1 PNG with required meta returns 201', async () => {
+    const res = await request(app)
+      .post(`/api/attractions/${QID}/images`)
+      .attach('file', PNG, { filename: 'tiny.png', contentType: 'image/png' })
+      .field('source_platform', meta.source_platform)
+      .field('author', meta.author)
+      .field('license', meta.license)
+      .field('commercial_ok', meta.commercial_ok)
+      .field('attribution_required', meta.attribution_required);
+    expect(res.status).toBe(201);
+    expect(res.body.id).toBeTypeOf('number');
+    expect(res.body.file_path).toMatch(new RegExp(`^${QID}/`));
+    confirmedImageId = res.body.id;
+  });
+
+  it('lookup has no confirmed images before confirm', async () => {
+    const res = await request(app).get('/api/v1/lookup').query({ name: NAME_ZH });
+    expect(res.status).toBe(200);
+    const hit = res.body.results.find(
+      (row: { wikidata_qid: string }) => row.wikidata_qid === QID,
+    );
+    if (hit) {
+      expect(hit.images).toEqual([]);
+    } else {
+      const urls = res.body.results.flatMap((row: { images: { url?: string }[] }) =>
+        row.images.map((img) => img.url),
+      );
+      expect(urls.filter(Boolean)).toEqual([]);
+    }
+  });
+
+  it('after confirm lookup returns image url', async () => {
+    const confirm = await request(app).post(`/api/images/${confirmedImageId}/confirm`);
+    expect(confirm.status).toBe(200);
+    expect(confirm.body.ok).toBe(true);
+
+    const res = await request(app).get('/api/v1/lookup').query({ name: NAME_ZH });
+    expect(res.status).toBe(200);
+    const hit = res.body.results.find(
+      (row: { wikidata_qid: string }) => row.wikidata_qid === QID,
+    );
+    expect(hit).toBeDefined();
+    const confirmed = hit.images.find((img: { id: number }) => img.id === confirmedImageId);
+    expect(confirmed?.url).toMatch(new RegExp(`^/uploads/${QID}/`));
+  });
+
+  it('rejected image id is omitted from lookup', async () => {
+    const up = await request(app)
+      .post(`/api/attractions/${QID}/images`)
+      .attach('file', PNG, { filename: 'tiny2.png', contentType: 'image/png' })
+      .field('source_platform', meta.source_platform)
+      .field('author', meta.author)
+      .field('license', meta.license)
+      .field('commercial_ok', meta.commercial_ok)
+      .field('attribution_required', meta.attribution_required);
+    expect(up.status).toBe(201);
+    rejectedImageId = up.body.id;
+
+    const rej = await request(app).post(`/api/images/${rejectedImageId}/reject`);
+    expect(rej.status).toBe(200);
+
+    const res = await request(app).get('/api/v1/lookup').query({ name: NAME_ZH });
+    const hit = res.body.results.find(
+      (row: { wikidata_qid: string }) => row.wikidata_qid === QID,
+    );
+    expect(hit).toBeDefined();
+    const ids = hit.images.map((img: { id: number }) => img.id);
+    expect(ids).toContain(confirmedImageId);
+    expect(ids).not.toContain(rejectedImageId);
+  });
+});
