@@ -762,6 +762,7 @@ function bindEvents() {
     state.focusIndex = -1;
     state.detail = null;
     state.pending = [];
+    clearStockCache();
     $('#detail').innerHTML =
       '<div class="stage__empty"><p>从左侧选景点开始审核</p><p class="stage__hint">待审图会放大显示；<kbd>c</kbd> 确认 · <kbd>r</kbd> 拒绝</p></div>';
     loadList(1);
