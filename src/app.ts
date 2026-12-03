@@ -5,6 +5,7 @@ import { errorHandler } from './errors.js';
 import { attractionsRouter } from './routes/attractions.js';
 import { healthRouter } from './routes/health.js';
 import { imagesRouter } from './routes/images.js';
+import { lookupRouter } from './routes/lookup.js';
 
 export function createApp() {
   const app = express();
@@ -14,6 +15,7 @@ export function createApp() {
   app.use('/api/health', healthRouter);
   app.use('/api/attractions', attractionsRouter);
   app.use('/api/images', imagesRouter);
+  app.use('/api/v1/lookup', lookupRouter);
   app.use(errorHandler);
   return app;
 }
