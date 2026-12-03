@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>景点图库</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top-bar">
+      <h1 class="top-bar__title">景点图库</h1>
+      <p id="health" class="top-bar__health" aria-live="polite">检测中…</p>
+    </header>
+
+    <main class="layout">
+      <section class="panel panel--list" aria-label="景点列表">
+        <div class="toolbar">
+          <label class="field field--grow">
+            <span class="field__label">搜索</span>
+            <input
+              id="search"
+              type="search"
+              class="field__input"
+              placeholder="中/英文名称"
+              autocomplete="off"
+            />
+          </label>
+          <label class="field">
+            <span class="field__label">筛选</span>
+            <select id="filter" class="field__input">
+              <option value="all">全部</option>
+              <option value="pending">有待审</option>
+              <option value="confirmed">已确认</option>
+              <option value="none">无图</option>
+            </select>
+          </label>
+          <button type="button" id="search-btn" class="btn btn--primary">查询</button>
+        </div>
+
+        <div id="list" class="list" role="list"></div>
+
+        <nav class="pager" aria-label="分页">
+          <button type="button" id="prev-page" class="btn btn--secondary" disabled>上一页</button>
+          <span id="page-info" class="pager__info">第 1 页</span>
+          <button type="button" id="next-page" class="btn btn--secondary" disabled>下一页</button>
+        </nav>
+      </section>
+
+      <section id="detail" class="panel panel--detail" aria-label="景点详情">
+        <p class="detail-empty">从左侧选择景点查看详情、审核或上传图片。</p>
+      </section>
+    </main>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>
