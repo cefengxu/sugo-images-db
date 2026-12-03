@@ -1,20 +1,78 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import { AppError } from '../errors.js';
+import {
+  allMappedCountries,
+  countriesInContinent,
+  isKnownContinent,
+} from '../geo/regions.js';
+import { attachImageUrls } from '../oss/urls.js';
 
 export type AttractionFilter = 'all' | 'pending' | 'confirmed' | 'none';
 
-type AttractionListQueryParams = {
-  limit: number;
-  offset: number;
-  qLike?: string;
-};
+type NamedParams = Record<string, string | number | null>;
+
+function bindInList(prefix: string, values: string[], params: NamedParams): string {
+  return values
+    .map((value, i) => {
+      const key = `${prefix}${i}`;
+      params[key] = value;
+      return `:${key}`;
+    })
+    .join(', ');
+}
+
+function applyGeoWhere(
+  where: string[],
+  params: NamedParams,
+  countParams: NamedParams,
+  input: { continent?: string; country?: string },
+) {
+  const country = (input.country || '').trim();
+  const continent = (input.continent || '').trim();
+
+  if (country) {
+    where.push('a.country_primary_zh = :country');
+    params.country = country;
+    countParams.country = country;
+    return;
+  }
+
+  if (!continent) return;
+  if (!isKnownContinent(continent)) {
+    throw new AppError(400, 'VALIDATION', 'invalid continent');
+  }
+
+  if (continent === '其他') {
+    const mapped = allMappedCountries();
+    if (!mapped.length) {
+      where.push('(a.country_primary_zh IS NULL OR a.country_primary_zh = \'\')');
+      return;
+    }
+    const placeholders = bindInList('mapped', mapped, params);
+    bindInList('mapped', mapped, countParams);
+    const clause = `(a.country_primary_zh IS NULL OR a.country_primary_zh NOT IN (${placeholders}))`;
+    where.push(clause);
+    return;
+  }
+
+  const countries = countriesInContinent(continent);
+  if (!countries.length) {
+    where.push('1 = 0');
+    return;
+  }
+  const placeholders = bindInList('geo', countries, params);
+  bindInList('geo', countries, countParams);
+  where.push(`a.country_primary_zh IN (${placeholders})`);
+}
 
 function buildListParts(input: {
   q?: string;
   filter?: AttractionFilter;
   page?: number;
   pageSize?: number;
+  continent?: string;
+  country?: string;
 }) {
   const page = Math.max(1, input.page || 1);
   const pageSize = Math.min(100, Math.max(1, input.pageSize || 50));
@@ -22,17 +80,19 @@ function buildListParts(input: {
   const q = (input.q || '').trim();
 
   const where: string[] = [];
-  const params: AttractionListQueryParams = {
+  const params: NamedParams = {
     limit: pageSize,
     offset: (page - 1) * pageSize,
   };
-  const countParams: { qLike?: string } = {};
+  const countParams: NamedParams = {};
 
   if (q) {
     where.push('(a.name_zh LIKE :qLike OR a.name_en LIKE :qLike)');
     params.qLike = `%${q}%`;
     countParams.qLike = `%${q}%`;
   }
+
+  applyGeoWhere(where, params, countParams, input);
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
@@ -57,6 +117,8 @@ export function buildAttractionListQuery(input: {
   filter?: AttractionFilter;
   page?: number;
   pageSize?: number;
+  continent?: string;
+  country?: string;
 }) {
   const { page, pageSize, params, selectBody } = buildListParts(input);
 
@@ -76,6 +138,8 @@ export function buildAttractionListQuery(input: {
 export function buildAttractionCountQuery(input: {
   q?: string;
   filter?: AttractionFilter;
+  continent?: string;
+  country?: string;
 }) {
   const { countParams, selectBody } = buildListParts({
     ...input,
@@ -115,6 +179,8 @@ export async function listAttractions(input: {
   filter?: AttractionFilter;
   page?: number;
   pageSize?: number;
+  continent?: string;
+  country?: string;
 }) {
   const { sql, params, page, pageSize } = buildAttractionListQuery(input);
   const countQ = buildAttractionCountQuery(input);
@@ -155,5 +221,8 @@ export async function getAttraction(qid: string, includeRejected = false) {
     { qid },
   );
 
-  return { attraction: attrRows[0], images };
+  return {
+    attraction: attrRows[0],
+    images: images.map((img) => attachImageUrls(img as { file_path: string } & typeof img)),
+  };
 }

@@ -1,11 +1,10 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { Express } from 'express';
 import { pool } from '../db.js';
-import { config } from '../config.js';
 import { AppError } from '../errors.js';
+import { deleteObject, isOssReadyForWrite, putObject } from '../oss/client.js';
 
 const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -60,13 +59,15 @@ export async function savePendingImage(opts: {
   );
   if (!attrs[0]) throw new AppError(404, 'NOT_FOUND', 'attraction not found');
 
+  if (!isOssReadyForWrite()) {
+    throw new AppError(502, 'OSS_NOT_CONFIGURED', 'OSS is not configured');
+  }
+
   assertAllowedMime(opts.file.mimetype);
   const ext = extForMime(opts.file.mimetype);
-  const rel = path.join(opts.qid, `${randomUUID()}.${ext}`);
-  const absDir = path.resolve(config.uploadDir, opts.qid);
-  await fs.mkdir(absDir, { recursive: true });
-  const abs = path.resolve(config.uploadDir, rel);
-  await fs.writeFile(abs, opts.file.buffer);
+  const key = path.posix.join(opts.qid, `${randomUUID()}.${ext}`);
+
+  await putObject(key, opts.file.buffer, opts.file.mimetype);
 
   const [result] = await pool.query<ResultSetHeader>(
     `INSERT INTO attraction_images
@@ -77,14 +78,14 @@ export async function savePendingImage(opts: {
        :source_url, :commercial_ok, :attribution_required, :notes, 'pending')`,
     {
       qid: opts.qid,
-      file_path: rel.replace(/\\/g, '/'),
+      file_path: key,
       mime: opts.file.mimetype,
       bytes: opts.file.size,
       ...opts.meta,
     },
   );
 
-  return { id: result.insertId, file_path: rel.replace(/\\/g, '/') };
+  return { id: result.insertId, file_path: key };
 }
 
 export async function savePendingImageFromBuffer(opts: {
@@ -113,4 +114,19 @@ export async function setImageStatus(id: number, status: 'confirmed' | 'rejected
      WHERE id = :id`,
     { id, status },
   );
+}
+
+export async function deleteImage(id: number) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, file_path FROM attraction_images WHERE id = :id`,
+    { id },
+  );
+  if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'image not found');
+
+  const filePath = String(rows[0].file_path || '');
+  await pool.query(`DELETE FROM attraction_images WHERE id = :id`, { id });
+
+  if (filePath) {
+    await deleteObject(filePath);
+  }
 }

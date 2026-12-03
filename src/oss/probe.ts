@@ -1,6 +1,5 @@
-// @ts-expect-error ali-oss has no bundled types
-import OSS from 'ali-oss';
-import { config, isOssConfigured } from '../config.js';
+import { config, isOssConfigured, isOssPublicConfigured } from '../config.js';
+import { getOssClient, resetOssClientCache } from './client.js';
 
 export type OssProbeResult = {
   status: 'ok' | 'unconfigured' | 'error';
@@ -12,18 +11,15 @@ export async function probeOss(): Promise<OssProbeResult> {
     return { status: 'unconfigured', message: 'OSS not configured' };
   }
   try {
-    const region = config.oss.region.startsWith('oss-')
-      ? config.oss.region
-      : `oss-${config.oss.region || 'cn-guangzhou'}`;
-    const client = new OSS({
-      region,
-      accessKeyId: config.oss.accessKeyId,
-      accessKeySecret: config.oss.accessKeySecret,
-      bucket: config.oss.bucket,
-      endpoint: config.oss.endpoint,
-      secure: true,
-    });
+    resetOssClientCache();
+    const client = getOssClient();
     await client.getBucketInfo(config.oss.bucket);
+    if (!isOssPublicConfigured()) {
+      return {
+        status: 'ok',
+        message: 'OSS reachable (warning: OSS_PUBLIC_ENDPOINT missing; reads may fail)',
+      };
+    }
     return { status: 'ok', message: 'OSS reachable' };
   } catch (err: any) {
     return { status: 'error', message: err?.message || 'OSS probe failed' };

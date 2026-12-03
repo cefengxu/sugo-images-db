@@ -1,6 +1,35 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+
+const { putObject, deleteObject } = vi.hoisted(() => ({
+  putObject: vi.fn<(key: string, buffer: Buffer, mime: string) => Promise<void>>(
+    async () => undefined,
+  ),
+  deleteObject: vi.fn<(key: string) => Promise<void>>(async () => undefined),
+}));
+
+vi.mock('../src/oss/client.js', () => ({
+  putObject,
+  deleteObject,
+  isOssReadyForWrite: () => true,
+  isOssReadyForRead: () => true,
+  getOssClient: () => ({}),
+  resetOssClientCache: () => undefined,
+}));
+
+vi.mock('../src/oss/urls.js', () => ({
+  publicUrl: (key: string) => `https://example-bucket.test/${key}`,
+  previewUrl: (key: string) => `https://example-bucket.test/${key}?x-oss-process=image/resize,w_1280/format,webp`,
+  thumbUrl: (key: string) => `https://example-bucket.test/${key}?x-oss-process=image/resize,w_240/format,webp`,
+  attachImageUrls: (img: { file_path: string }) => ({
+    ...img,
+    url: `https://example-bucket.test/${img.file_path}`,
+    preview_url: `https://example-bucket.test/${img.file_path}?preview`,
+    thumb_url: `https://example-bucket.test/${img.file_path}?thumb`,
+  }),
+}));
+
 import request from 'supertest';
 import '../src/config.js';
 import { config } from '../src/config.js';
@@ -26,8 +55,11 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
   const app = createApp();
   let confirmedImageId: number;
   let rejectedImageId: number;
+  let confirmedKey = '';
 
   beforeAll(async () => {
+    putObject.mockClear();
+    deleteObject.mockClear();
     await pool.query(
       `INSERT INTO attractions (wikidata_qid, name_zh, name_en)
        VALUES (:qid, :name_zh, :name_en)
@@ -62,6 +94,8 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
     expect(res.body.id).toBeTypeOf('number');
     expect(res.body.file_path).toMatch(new RegExp(`^${QID}/`));
     confirmedImageId = res.body.id;
+    confirmedKey = res.body.file_path;
+    expect(putObject).toHaveBeenCalled();
   });
 
   it('lookup has no confirmed images before confirm', async () => {
@@ -92,7 +126,7 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
     );
     expect(hit).toBeDefined();
     const confirmed = hit.images.find((img: { id: number }) => img.id === confirmedImageId);
-    expect(confirmed?.url).toMatch(new RegExp(`^/uploads/${QID}/`));
+    expect(confirmed?.url).toMatch(new RegExp(`^https://example-bucket\\.test/${QID}/`));
   });
 
   it('rejected image id is omitted from lookup', async () => {
@@ -118,5 +152,30 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
     const ids = hit.images.map((img: { id: number }) => img.id);
     expect(ids).toContain(confirmedImageId);
     expect(ids).not.toContain(rejectedImageId);
+  });
+
+  it('DELETE removes image row and OSS object', async () => {
+    const detailBefore = await request(app).get(`/api/attractions/${QID}`);
+    expect(detailBefore.status).toBe(200);
+    const target = detailBefore.body.images.find(
+      (img: { id: number }) => img.id === confirmedImageId,
+    );
+    expect(target).toBeDefined();
+    expect(target.url).toContain('example-bucket.test');
+    expect(target.preview_url).toBeTruthy();
+    expect(target.thumb_url).toBeTruthy();
+
+    deleteObject.mockClear();
+    const del = await request(app).delete(`/api/images/${confirmedImageId}`);
+    expect(del.status).toBe(200);
+    expect(del.body.ok).toBe(true);
+    expect(deleteObject).toHaveBeenCalledWith(confirmedKey);
+
+    const detailAfter = await request(app).get(`/api/attractions/${QID}`);
+    const ids = (detailAfter.body.images || []).map((img: { id: number }) => img.id);
+    expect(ids).not.toContain(confirmedImageId);
+
+    const missing = await request(app).delete(`/api/images/${confirmedImageId}`);
+    expect(missing.status).toBe(404);
   });
 });

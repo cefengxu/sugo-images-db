@@ -1,5 +1,6 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
+import { publicUrl } from '../oss/urls.js';
 
 export type AttractionNameRow = {
   wikidata_qid: string;
@@ -52,7 +53,7 @@ export async function lookupByName(name: string) {
       name_en: a.name_en,
       images: images.map((img) => ({
         id: img.id,
-        url: `/uploads/${img.file_path}`,
+        url: publicUrl(String(img.file_path)),
         license: img.license,
         author: img.author,
         attribution_required: Boolean(img.attribution_required),

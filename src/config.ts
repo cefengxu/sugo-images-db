@@ -58,3 +58,7 @@ export function isOssConfigured(): boolean {
   const o = config.oss;
   return Boolean(o.bucket && o.endpoint && o.accessKeyId && o.accessKeySecret);
 }
+
+export function isOssPublicConfigured(): boolean {
+  return Boolean((config.oss.publicEndpoint || '').trim());
+}
