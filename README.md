@@ -14,7 +14,7 @@ npm run dev
 
 导入默认读取 `docs/data/tour_common_attractions.xlsx`（约 1.1 万条常用景点）。该文件目前未纳入 git，请从项目主目录或数据源拷贝到上述路径后再执行 `npm run import:attractions`；也可传入自定义路径：`npx tsx scripts/import-attractions.ts /path/to/file.xlsx`。
 
-默认监听端口 **1016**（`PORT` 环境变量可覆盖）。管理页：浏览器打开 `http://localhost:1016/`。
+默认监听 **`0.0.0.0:1016`**（`HOST` / `PORT` 可覆盖）。本机打开 `http://127.0.0.1:1016/`；远程用服务器公网/内网 IP + 端口访问。
 
 其他脚本：
 

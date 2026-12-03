@@ -7,6 +7,7 @@ function num(v: string | undefined, fallback: number): number {
 }
 
 export const config = {
+  host: process.env.HOST || '0.0.0.0',
   port: num(process.env.PORT, 1016),
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   jwtSecret: process.env.JWT_SECRET || '',
