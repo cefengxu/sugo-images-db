@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { config } from './config.js';
 import { errorHandler } from './errors.js';
+import { attractionsRouter } from './routes/attractions.js';
 import { healthRouter } from './routes/health.js';
 
 export function createApp() {
@@ -10,7 +11,7 @@ export function createApp() {
   app.use('/uploads', express.static(path.resolve(config.uploadDir)));
   app.use(express.static(path.resolve('public')));
   app.use('/api/health', healthRouter);
-  // routes registered in later tasks
+  app.use('/api/attractions', attractionsRouter);
   app.use(errorHandler);
   return app;
 }
