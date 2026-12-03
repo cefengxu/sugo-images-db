@@ -13,50 +13,52 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <header class="top-bar">
-      <h1 class="top-bar__title">景点图库</h1>
-      <p id="health" class="top-bar__health" aria-live="polite">检测中…</p>
-    </header>
+    <div class="app">
+      <header class="chrome">
+        <h1 class="chrome__title">景点图库</h1>
+        <p id="health" class="chrome__health" aria-live="polite">检测中…</p>
+        <p class="chrome__keys" title="快捷键">
+          <kbd>/</kbd>搜 <kbd>j</kbd>/<kbd>k</kbd>列表 <kbd>Enter</kbd>打开
+          <kbd>c</kbd>确认 <kbd>r</kbd>拒绝
+        </p>
+      </header>
 
-    <main class="layout">
-      <section class="panel panel--list" aria-label="景点列表">
-        <div class="toolbar">
-          <label class="field field--grow">
-            <span class="field__label">搜索</span>
+      <div class="workspace">
+        <aside class="rail" aria-label="景点列表">
+          <div class="rail__tools">
             <input
               id="search"
               type="search"
-              class="field__input"
-              placeholder="中/英文名称"
+              class="input"
+              placeholder="搜中/英文名…"
               autocomplete="off"
+              aria-label="搜索"
             />
-          </label>
-          <label class="field">
-            <span class="field__label">筛选</span>
-            <select id="filter" class="field__input">
+            <select id="filter" class="input input--select" aria-label="筛选">
               <option value="all">全部</option>
               <option value="pending">有待审</option>
               <option value="confirmed">已确认</option>
               <option value="none">无图</option>
             </select>
-          </label>
-          <button type="button" id="search-btn" class="btn btn--primary">查询</button>
-        </div>
+            <button type="button" id="search-btn" class="btn btn--primary">查</button>
+          </div>
+          <div id="list" class="rail__list" role="listbox" aria-label="景点"></div>
+          <nav class="rail__pager" aria-label="分页">
+            <button type="button" id="prev-page" class="btn btn--secondary" disabled>上页</button>
+            <span id="page-info" class="rail__page">1</span>
+            <button type="button" id="next-page" class="btn btn--secondary" disabled>下页</button>
+          </nav>
+        </aside>
 
-        <div id="list" class="list" role="list"></div>
-
-        <nav class="pager" aria-label="分页">
-          <button type="button" id="prev-page" class="btn btn--secondary" disabled>上一页</button>
-          <span id="page-info" class="pager__info">第 1 页</span>
-          <button type="button" id="next-page" class="btn btn--secondary" disabled>下一页</button>
-        </nav>
-      </section>
-
-      <section id="detail" class="panel panel--detail" aria-label="景点详情">
-        <p class="detail-empty">从左侧选择景点查看详情、审核或上传图片。</p>
-      </section>
-    </main>
-
+        <section id="detail" class="stage" aria-label="审核区">
+          <div class="stage__empty">
+            <p>从左侧选景点开始审核</p>
+            <p class="stage__hint">待审图会放大显示；<kbd>c</kbd> 确认 · <kbd>r</kbd> 拒绝</p>
+          </div>
+        </section>
+      </div>
+    </div>
+    <div id="toast" class="toast" hidden role="status"></div>
     <script src="/app.js" defer></script>
   </body>
 </html>

@@ -5,6 +5,11 @@ const state = {
   q: '',
   filter: 'all',
   selectedQid: null,
+  items: [],
+  focusIndex: -1,
+  detail: null,
+  pending: [],
+  pendingIndex: 0,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -12,6 +17,25 @@ const $ = (sel) => document.querySelector(sel);
 function imgUrl(filePath) {
   if (!filePath) return '';
   return `/uploads/${filePath}`;
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function toast(message, isError = false) {
+  const el = $('#toast');
+  el.hidden = false;
+  el.textContent = message;
+  el.classList.toggle('toast--error', isError);
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => {
+    el.hidden = true;
+  }, 2600);
 }
 
 async function fetchJson(url, opts) {
@@ -37,45 +61,65 @@ async function loadHealth() {
           : `OSS 异常: ${data.oss?.message || 'unknown'}`;
     const warn = !data.mysql?.ok || data.oss?.status === 'error';
     el.textContent = `${mysql} · ${oss}`;
-    el.classList.toggle('top-bar__health--warn', warn);
-    el.classList.toggle('top-bar__health--ok', !warn);
+    el.classList.toggle('chrome__health--warn', warn);
   } catch (err) {
     el.textContent = `健康检查失败: ${err.message}`;
-    el.classList.add('top-bar__health--warn');
+    el.classList.add('chrome__health--warn');
   }
 }
 
 function renderListItems(items) {
+  state.items = items;
   const list = $('#list');
   if (!items.length) {
     list.innerHTML = '<p class="list-status">无匹配景点</p>';
+    state.focusIndex = -1;
     return;
   }
   list.innerHTML = '';
-  for (const item of items) {
+  items.forEach((item, index) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'list__row' + (item.wikidata_qid === state.selectedQid ? ' list__row--active' : '');
-    btn.role = 'listitem';
+    btn.className =
+      'rail__row' +
+      (item.wikidata_qid === state.selectedQid ? ' rail__row--active' : '') +
+      (index === state.focusIndex ? ' rail__row--focus' : '');
+    btn.role = 'option';
+    btn.dataset.qid = item.wikidata_qid;
+    btn.dataset.index = String(index);
     const pending = Number(item.pending_count) > 0;
     btn.innerHTML = `
-      <div class="list__names">
-        <span class="list__name-zh">${escapeHtml(item.name_zh || '—')}</span>
-        <span class="list__name-en">${escapeHtml(item.name_en || '')}</span>
-        <span class="list__meta">${escapeHtml(item.countries_zh || '')}</span>
-      </div>
-      <div class="list__badges">
-        ${pending ? '<span class="badge badge--pending">待审</span>' : ''}
-        <span class="badge badge--count">已确认 ${Number(item.confirmed_count) || 0}</span>
-      </div>
+      <span class="rail__names">
+        <span class="rail__zh">${escapeHtml(item.name_zh || '—')}</span>
+        <span class="rail__en">${escapeHtml(item.name_en || item.countries_zh || '')}</span>
+      </span>
+      <span class="rail__badges">
+        ${pending ? '<span class="badge badge--pending">待审 ' + (Number(item.pending_count) || 0) + '</span>' : ''}
+        <span class="badge badge--count">${Number(item.confirmed_count) || 0}</span>
+      </span>
     `;
-    btn.addEventListener('click', () => selectDetail(item.wikidata_qid));
+    btn.addEventListener('click', () => {
+      state.focusIndex = index;
+      selectDetail(item.wikidata_qid);
+    });
     list.appendChild(btn);
-  }
+  });
+  if (state.focusIndex < 0 && items.length) state.focusIndex = 0;
+  syncFocusClass();
+}
+
+function syncFocusClass() {
+  document.querySelectorAll('.rail__row').forEach((row) => {
+    const idx = Number(row.dataset.index);
+    row.classList.toggle('rail__row--focus', idx === state.focusIndex);
+    row.classList.toggle('rail__row--active', row.dataset.qid === state.selectedQid);
+  });
+  const focused = document.querySelector('.rail__row--focus');
+  if (focused) focused.scrollIntoView({ block: 'nearest' });
 }
 
 function updatePager(items) {
-  $('#page-info').textContent = `第 ${state.page} 页`;
+  $('#page-info').textContent = String(state.page);
   $('#prev-page').disabled = state.page <= 1;
   $('#next-page').disabled = items.length < PAGE_SIZE;
 }
@@ -94,25 +138,24 @@ async function loadList(page = state.page) {
 
   try {
     const data = await fetchJson(`/api/attractions?${params}`);
-    renderListItems(data.items || []);
-    updatePager(data.items || []);
+    const items = data.items || [];
+    if (state.focusIndex >= items.length) state.focusIndex = items.length ? items.length - 1 : -1;
+    renderListItems(items);
+    updatePager(items);
   } catch (err) {
-    list.innerHTML = `<p class="list-status">列表加载失败: ${escapeHtml(err.message)}</p>`;
+    list.innerHTML = `<p class="list-status">列表失败: ${escapeHtml(err.message)}</p>`;
     updatePager([]);
   }
 }
 
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function caption(img) {
+  return [img.source_platform, img.author, img.license, img.commercial_ok ? '可商用' : '不可商用']
+    .filter(Boolean)
+    .join(' · ');
 }
 
-function metaValue(v) {
-  if (v === null || v === undefined || v === '') return '—';
-  return escapeHtml(v);
+function currentPending() {
+  return state.pending[state.pendingIndex] || null;
 }
 
 function renderDetail(data) {
@@ -120,122 +163,199 @@ function renderDetail(data) {
   const images = data.images || [];
   const confirmed = images.filter((i) => i.status === 'confirmed');
   const pending = images.filter((i) => i.status === 'pending');
+  state.detail = data;
+  state.pending = pending;
+  if (state.pendingIndex >= pending.length) state.pendingIndex = Math.max(0, pending.length - 1);
 
   const detail = $('#detail');
-  detail.innerHTML = `
-    <header class="detail__head">
-      <h2 class="detail__title">${metaValue(a.name_zh)}</h2>
-      <p class="detail__subtitle">${metaValue(a.name_en)} · ${metaValue(a.wikidata_qid)}</p>
-    </header>
-    <dl class="meta-grid">
-      <div><dt>国家/地区</dt><dd>${metaValue(a.countries_zh)}</dd></div>
-      <div><dt>类型</dt><dd>${metaValue(a.type_zh)}</dd></div>
-      <div><dt>评分</dt><dd>${metaValue(a.tour_score)}</dd></div>
-      <div><dt>坐标</dt><dd>${a.lat != null && a.lon != null ? `${a.lat}, ${a.lon}` : '—'}</dd></div>
-      <div><dt>世界遗产</dt><dd>${a.is_world_heritage ? '是' : '否'}</dd></div>
-      <div><dt>UNESCO</dt><dd>${metaValue(a.unesco_id)}</dd></div>
-    </dl>
+  detail.innerHTML = '';
+  detail.className = 'stage';
 
-    <h3 class="section-title">已确认图片</h3>
+  const body = document.createElement('div');
+  body.className = 'stage__body';
+
+  const head = document.createElement('header');
+  head.className = 'stage__head';
+  head.innerHTML = `
+    <h2 class="stage__title">${escapeHtml(a.name_zh || '—')}</h2>
+    <p class="stage__sub">${escapeHtml(a.name_en || '')} · ${escapeHtml(a.wikidata_qid || '')}</p>
+    <p class="meta-strip">
+      <span><strong>${escapeHtml(a.countries_zh || '—')}</strong></span>
+      <span>${escapeHtml(a.type_zh || '—')}</span>
+      <span>分 ${a.tour_score != null ? escapeHtml(a.tour_score) : '—'}</span>
+      <span>${a.lat != null && a.lon != null ? `${a.lat}, ${a.lon}` : '—'}</span>
+      <span>${a.is_world_heritage ? '世界遗产' : '非遗产'}${a.unesco_id ? ' · ' + escapeHtml(a.unesco_id) : ''}</span>
+      <span>待审 ${pending.length} · 已确认 ${confirmed.length}</span>
+    </p>
   `;
+  body.appendChild(head);
 
-  const confirmedWrap = document.createElement('div');
-  confirmedWrap.className = 'thumb-grid';
+  const review = document.createElement('div');
+  review.className = 'review';
+
+  const hero = document.createElement('div');
+  hero.className = 'review__hero';
+  hero.id = 'review-hero';
+  body.appendChild(review);
+  review.appendChild(hero);
+  paintHero(hero);
+
+  const side = document.createElement('div');
+  side.className = 'review__side';
+
+  const pendingLabel = document.createElement('p');
+  pendingLabel.className = 'section-label';
+  pendingLabel.textContent = '待审队列';
+  side.appendChild(pendingLabel);
+
+  const pendingList = document.createElement('div');
+  pendingList.className = 'pending-list';
+  if (!pending.length) {
+    pendingList.innerHTML = '<p class="list-status">暂无待审</p>';
+  } else {
+    pending.forEach((img, i) => {
+      const shot = document.createElement('button');
+      shot.type = 'button';
+      shot.className = 'shot' + (i === state.pendingIndex ? ' shot--active' : '');
+      shot.innerHTML = `
+        <img src="${escapeHtml(imgUrl(img.file_path))}" alt="" loading="lazy" />
+        <p class="shot__cap">${escapeHtml(caption(img))}</p>
+      `;
+      shot.addEventListener('click', () => {
+        state.pendingIndex = i;
+        paintHero($('#review-hero'));
+        side.querySelectorAll('.shot').forEach((el, j) => {
+          el.classList.toggle('shot--active', j === i);
+        });
+      });
+      pendingList.appendChild(shot);
+    });
+  }
+  side.appendChild(pendingList);
+
+  const confirmedLabel = document.createElement('p');
+  confirmedLabel.className = 'section-label';
+  confirmedLabel.textContent = '已确认';
+  side.appendChild(confirmedLabel);
+
+  const confirmedList = document.createElement('div');
+  confirmedList.className = 'confirmed-list';
   if (!confirmed.length) {
-    confirmedWrap.innerHTML = '<p class="detail-empty">暂无已确认图片</p>';
+    confirmedList.innerHTML = '<p class="list-status">暂无</p>';
   } else {
     for (const img of confirmed) {
-      confirmedWrap.appendChild(thumbCard(img, false));
+      const shot = document.createElement('div');
+      shot.className = 'shot';
+      shot.innerHTML = `
+        <img src="${escapeHtml(imgUrl(img.file_path))}" alt="" loading="lazy" />
+        <p class="shot__cap">${escapeHtml(caption(img))}</p>
+      `;
+      confirmedList.appendChild(shot);
     }
   }
-  detail.appendChild(confirmedWrap);
+  side.appendChild(confirmedList);
 
-  const pendingTitle = document.createElement('h3');
-  pendingTitle.className = 'section-title';
-  pendingTitle.textContent = '待审核';
-  detail.appendChild(pendingTitle);
+  side.appendChild(uploadForm(a.wikidata_qid));
+  review.appendChild(side);
 
-  const pendingWrap = document.createElement('div');
-  pendingWrap.className = 'thumb-grid';
-  if (!pending.length) {
-    pendingWrap.innerHTML = '<p class="detail-empty">暂无待审图片</p>';
-  } else {
-    for (const img of pending) {
-      pendingWrap.appendChild(thumbCard(img, true));
-    }
-  }
-  detail.appendChild(pendingWrap);
-
-  detail.appendChild(uploadForm(a.wikidata_qid));
+  detail.appendChild(body);
 }
 
-function thumbCard(img, showActions) {
-  const card = document.createElement('article');
-  card.className = 'thumb-card';
-  const cap = [
-    img.source_platform,
-    img.author,
-    img.license,
-    img.commercial_ok ? '可商用' : '不可商用',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  card.innerHTML = `
-    <img src="${escapeHtml(imgUrl(img.file_path))}" alt="" loading="lazy" />
-    <p class="thumb-card__caption">${escapeHtml(cap)}</p>
-  `;
-  if (showActions) {
-    const actions = document.createElement('div');
-    actions.className = 'thumb-card__actions';
-    const confirmBtn = document.createElement('button');
-    confirmBtn.type = 'button';
-    confirmBtn.className = 'btn btn--primary';
-    confirmBtn.textContent = '确认';
-    confirmBtn.addEventListener('click', () => confirmImage(img.id));
-    const rejectBtn = document.createElement('button');
-    rejectBtn.type = 'button';
-    rejectBtn.className = 'btn btn--secondary';
-    rejectBtn.textContent = '拒绝';
-    rejectBtn.addEventListener('click', () => rejectImage(img.id));
-    actions.append(confirmBtn, rejectBtn);
-    card.appendChild(actions);
+function paintHero(hero) {
+  if (!hero) return;
+  const img = currentPending();
+  hero.innerHTML = '';
+  const frame = document.createElement('div');
+  frame.className = 'review__frame';
+  if (!img) {
+    frame.innerHTML = '<p class="review__empty">没有待审图片 — 可在右侧上传</p>';
+    hero.appendChild(frame);
+    return;
   }
-  return card;
+  frame.innerHTML = `<img src="${escapeHtml(imgUrl(img.file_path))}" alt="待审预览" />`;
+  hero.appendChild(frame);
+
+  const bar = document.createElement('div');
+  bar.className = 'review__bar';
+  bar.innerHTML = `<p class="review__cap">${escapeHtml(caption(img))}${img.source_url ? ' · ' + escapeHtml(img.source_url) : ''}</p>`;
+
+  const nav = document.createElement('div');
+  nav.className = 'review__nav';
+  const prev = document.createElement('button');
+  prev.type = 'button';
+  prev.className = 'btn btn--secondary';
+  prev.textContent = '上一张';
+  prev.disabled = state.pendingIndex <= 0;
+  prev.addEventListener('click', () => shiftPending(-1));
+  const next = document.createElement('button');
+  next.type = 'button';
+  next.className = 'btn btn--secondary';
+  next.textContent = '下一张';
+  next.disabled = state.pendingIndex >= state.pending.length - 1;
+  next.addEventListener('click', () => shiftPending(1));
+  nav.append(prev, next);
+
+  const confirmBtn = document.createElement('button');
+  confirmBtn.type = 'button';
+  confirmBtn.className = 'btn btn--primary';
+  confirmBtn.textContent = '确认 (c)';
+  confirmBtn.addEventListener('click', () => confirmImage(img.id));
+
+  const rejectBtn = document.createElement('button');
+  rejectBtn.type = 'button';
+  rejectBtn.className = 'btn btn--secondary';
+  rejectBtn.textContent = '拒绝 (r)';
+  rejectBtn.addEventListener('click', () => rejectImage(img.id));
+
+  bar.append(nav, confirmBtn, rejectBtn);
+  hero.appendChild(bar);
+}
+
+function shiftPending(delta) {
+  const next = state.pendingIndex + delta;
+  if (next < 0 || next >= state.pending.length) return;
+  state.pendingIndex = next;
+  paintHero($('#review-hero'));
+  document.querySelectorAll('.pending-list .shot').forEach((el, j) => {
+    el.classList.toggle('shot--active', j === state.pendingIndex);
+  });
 }
 
 function uploadForm(qid) {
+  const wrap = document.createElement('details');
+  wrap.className = 'upload';
+  wrap.innerHTML = `<summary>上传新图</summary>`;
   const form = document.createElement('form');
-  form.className = 'upload-form';
+  form.className = 'upload__form';
   form.innerHTML = `
-    <h3 class="section-title">上传新图</h3>
     <label class="field">
-      <span class="field__label">图片文件</span>
-      <input type="file" name="file" accept="image/jpeg,image/png,image/webp" class="field__input" required />
+      <span class="field__label">文件</span>
+      <input type="file" name="file" accept="image/jpeg,image/png,image/webp" class="input" required />
     </label>
-    <div class="field__row">
+    <div class="upload__row">
       <label class="field">
         <span class="field__label">来源平台</span>
-        <input type="text" name="source_platform" class="field__input" required />
+        <input type="text" name="source_platform" class="input" required />
       </label>
       <label class="field">
         <span class="field__label">作者</span>
-        <input type="text" name="author" class="field__input" required />
+        <input type="text" name="author" class="input" required />
       </label>
     </div>
-    <div class="field__row">
+    <div class="upload__row">
       <label class="field">
         <span class="field__label">许可</span>
-        <input type="text" name="license" class="field__input" required />
+        <input type="text" name="license" class="input" required />
       </label>
       <label class="field">
         <span class="field__label">来源 URL</span>
-        <input type="url" name="source_url" class="field__input" />
+        <input type="url" name="source_url" class="input" />
       </label>
     </div>
-    <div class="field__row">
+    <div class="upload__row">
       <label class="field">
         <span class="field__label">可商用</span>
-        <select name="commercial_ok" class="field__input" required>
+        <select name="commercial_ok" class="input" required>
           <option value="">请选择</option>
           <option value="true">是</option>
           <option value="false">否</option>
@@ -243,7 +363,7 @@ function uploadForm(qid) {
       </label>
       <label class="field">
         <span class="field__label">需署名</span>
-        <select name="attribution_required" class="field__input">
+        <select name="attribution_required" class="input">
           <option value="false">否</option>
           <option value="true">是</option>
         </select>
@@ -251,7 +371,7 @@ function uploadForm(qid) {
     </div>
     <label class="field">
       <span class="field__label">备注</span>
-      <textarea name="notes" class="field__input" rows="2"></textarea>
+      <textarea name="notes" class="input" rows="2"></textarea>
     </label>
     <button type="submit" class="btn btn--primary">提交上传</button>
   `;
@@ -259,7 +379,8 @@ function uploadForm(qid) {
     e.preventDefault();
     handleUpload(form, qid);
   });
-  return form;
+  wrap.appendChild(form);
+  return wrap;
 }
 
 function validateUpload(form) {
@@ -268,17 +389,16 @@ function validateUpload(form) {
   const author = form.elements.author.value.trim();
   const license = form.elements.license.value.trim();
   const commercial_ok = form.elements.commercial_ok.value;
-
   if (!file) {
-    alert('请选择图片文件');
+    toast('请选择图片文件', true);
     return false;
   }
   if (!source_platform || !author || !license) {
-    alert('请填写来源平台、作者与许可');
+    toast('请填写来源平台、作者与许可', true);
     return false;
   }
   if (!commercial_ok) {
-    alert('请选择是否可商用');
+    toast('请选择是否可商用', true);
     return false;
   }
   return true;
@@ -286,7 +406,6 @@ function validateUpload(form) {
 
 async function handleUpload(form, qid) {
   if (!validateUpload(form)) return;
-
   const fd = new FormData();
   fd.append('file', form.elements.file.files[0]);
   fd.append('source_platform', form.elements.source_platform.value.trim());
@@ -305,56 +424,119 @@ async function handleUpload(form, qid) {
       body: fd,
     });
     form.reset();
+    toast('已上传，进入待审');
     await refreshAfterMutation(qid);
   } catch (err) {
-    alert(`上传失败: ${err.message}`);
+    toast(`上传失败: ${err.message}`, true);
   }
 }
 
 async function confirmImage(id) {
   try {
     await fetchJson(`/api/images/${id}/confirm`, { method: 'POST' });
+    toast('已确认');
     await refreshAfterMutation(state.selectedQid);
   } catch (err) {
-    alert(`确认失败: ${err.message}`);
+    toast(`确认失败: ${err.message}`, true);
   }
 }
 
 async function rejectImage(id) {
   try {
     await fetchJson(`/api/images/${id}/reject`, { method: 'POST' });
+    toast('已拒绝');
     await refreshAfterMutation(state.selectedQid);
   } catch (err) {
-    alert(`拒绝失败: ${err.message}`);
+    toast(`拒绝失败: ${err.message}`, true);
   }
 }
 
 async function refreshAfterMutation(qid) {
   await loadList(state.page);
-  if (qid) await selectDetail(qid, { keepPage: true });
+  if (qid) await selectDetail(qid, { keepFocus: true });
 }
 
 async function selectDetail(qid, opts = {}) {
   state.selectedQid = qid;
+  if (!opts.keepFocus) {
+    const idx = state.items.findIndex((i) => i.wikidata_qid === qid);
+    if (idx >= 0) state.focusIndex = idx;
+  }
+  syncFocusClass();
   const detail = $('#detail');
-  detail.innerHTML = '<p class="detail-empty">加载详情…</p>';
+  detail.innerHTML = '<div class="stage__empty"><p>加载详情…</p></div>';
 
   try {
     const data = await fetchJson(`/api/attractions/${encodeURIComponent(qid)}`);
+    state.pendingIndex = 0;
     renderDetail(data);
-    if (!opts.keepPage) {
-      document.querySelectorAll('.list__row').forEach((row) => {
-        row.classList.toggle('list__row--active', false);
-      });
-    }
-    const active = [...document.querySelectorAll('.list__row')].find((row) =>
-      row.textContent.includes(qid),
-    );
-    if (active) active.classList.add('list__row--active');
-    else await loadList(state.page);
   } catch (err) {
-    detail.innerHTML = `<p class="detail-empty">详情加载失败: ${escapeHtml(err.message)}</p>`;
+    detail.innerHTML = `<div class="stage__empty"><p>详情失败: ${escapeHtml(err.message)}</p></div>`;
   }
+}
+
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+function bindKeys() {
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !isTypingTarget(e.target)) {
+      e.preventDefault();
+      $('#search').focus();
+      $('#search').select();
+      return;
+    }
+    if (isTypingTarget(e.target)) return;
+
+    if (e.key === 'j' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!state.items.length) return;
+      state.focusIndex = Math.min(state.items.length - 1, Math.max(0, state.focusIndex) + 1);
+      syncFocusClass();
+      return;
+    }
+    if (e.key === 'k' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!state.items.length) return;
+      state.focusIndex = Math.max(0, (state.focusIndex < 0 ? 0 : state.focusIndex) - 1);
+      syncFocusClass();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = state.items[state.focusIndex];
+      if (item) selectDetail(item.wikidata_qid);
+      return;
+    }
+    if (e.key === 'c' || e.key === 'C') {
+      const img = currentPending();
+      if (img) {
+        e.preventDefault();
+        confirmImage(img.id);
+      }
+      return;
+    }
+    if (e.key === 'r' || e.key === 'R') {
+      const img = currentPending();
+      if (img) {
+        e.preventDefault();
+        rejectImage(img.id);
+      }
+      return;
+    }
+    if (e.key === '[' ) {
+      e.preventDefault();
+      shiftPending(-1);
+      return;
+    }
+    if (e.key === ']' ) {
+      e.preventDefault();
+      shiftPending(1);
+    }
+  });
 }
 
 function bindEvents() {
@@ -362,7 +544,11 @@ function bindEvents() {
     state.q = $('#search').value.trim();
     state.filter = $('#filter').value;
     state.selectedQid = null;
-    $('#detail').innerHTML = '<p class="detail-empty">从左侧选择景点查看详情、审核或上传图片。</p>';
+    state.focusIndex = -1;
+    state.detail = null;
+    state.pending = [];
+    $('#detail').innerHTML =
+      '<div class="stage__empty"><p>从左侧选景点开始审核</p><p class="stage__hint">待审图会放大显示；<kbd>c</kbd> 确认 · <kbd>r</kbd> 拒绝</p></div>';
     loadList(1);
   });
 
@@ -376,18 +562,24 @@ function bindEvents() {
   });
 
   $('#prev-page').addEventListener('click', () => {
-    if (state.page > 1) loadList(state.page - 1);
+    if (state.page > 1) {
+      state.focusIndex = 0;
+      loadList(state.page - 1);
+    }
   });
 
   $('#next-page').addEventListener('click', () => {
+    state.focusIndex = 0;
     loadList(state.page + 1);
   });
+
+  bindKeys();
 }
 
-async function init() {
+async function initApp() {
   bindEvents();
   await loadHealth();
   await loadList(1);
 }
 
-init();
+initApp();

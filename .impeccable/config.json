@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "public/index.html"
+        ],
+        "createdAt": "2026-12-03T02:58:53.585Z",
+        "reason": "user/brief pinned mk2html DESIGN paper token (#f2efe8) for this admin tool"
+      }
+    ]
+  }
+}
