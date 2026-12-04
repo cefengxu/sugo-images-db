@@ -4,7 +4,13 @@ import { asyncHandler, AppError } from '../errors.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { parseImageMeta, savePendingImage } from '../services/images.js';
 import { importStockImage } from '../services/stockImport.js';
-import { getAttraction, listAttractions, type AttractionFilter } from '../services/attractions.js';
+import {
+  createAttraction,
+  getAttraction,
+  listAttractions,
+  type AttractionFilter,
+  type CatalogTier,
+} from '../services/attractions.js';
 import type { StockProvider } from '../stock/types.js';
 
 const upload = multer({
@@ -23,13 +29,33 @@ attractionsRouter.get(
     }
     const page = Number(req.query.page || 1);
     const pageSize = Number(req.query.pageSize || 50);
+    const tierRaw = req.query.tier ? String(req.query.tier) : undefined;
+    let tier: CatalogTier | undefined;
+    if (tierRaw) {
+      if (!['light', 'medium', 'heavy'].includes(tierRaw)) {
+        throw new AppError(400, 'VALIDATION', 'invalid tier');
+      }
+      tier = tierRaw as CatalogTier;
+    }
     const data = await listAttractions({
       q: req.query.q ? String(req.query.q) : undefined,
       filter,
       page,
       pageSize,
+      continent: req.query.continent ? String(req.query.continent) : undefined,
+      country: req.query.country ? String(req.query.country) : undefined,
+      tier,
     });
     res.json(data);
+  }),
+);
+
+attractionsRouter.post(
+  '/',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    const created = await createAttraction(req.body || {});
+    res.status(201).json({ attraction: created });
   }),
 );
 

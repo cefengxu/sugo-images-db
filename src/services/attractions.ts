@@ -1,4 +1,4 @@
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import { AppError } from '../errors.js';
 import {
@@ -7,8 +7,11 @@ import {
   isKnownContinent,
 } from '../geo/regions.js';
 import { attachImageUrls } from '../oss/urls.js';
+import { normalizeAttractionFields } from '../import/normalizeAttractionFields.js';
 
 export type AttractionFilter = 'all' | 'pending' | 'confirmed' | 'none';
+
+export type CatalogTier = 'light' | 'medium' | 'heavy';
 
 type NamedParams = Record<string, string | number | null>;
 
@@ -73,6 +76,7 @@ function buildListParts(input: {
   pageSize?: number;
   continent?: string;
   country?: string;
+  tier?: CatalogTier;
 }) {
   const page = Math.max(1, input.page || 1);
   const pageSize = Math.min(100, Math.max(1, input.pageSize || 50));
@@ -93,6 +97,12 @@ function buildListParts(input: {
   }
 
   applyGeoWhere(where, params, countParams, input);
+
+  if (input.tier) {
+    where.push('a.catalog_tier = :tier');
+    params.tier = input.tier;
+    countParams.tier = input.tier;
+  }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
@@ -119,12 +129,13 @@ export function buildAttractionListQuery(input: {
   pageSize?: number;
   continent?: string;
   country?: string;
+  tier?: CatalogTier;
 }) {
   const { page, pageSize, params, selectBody } = buildListParts(input);
 
   const sql = `
     SELECT a.wikidata_qid, a.name_zh, a.name_en, a.countries_zh, a.type_zh,
-           a.tour_score, a.lat, a.lon, a.is_world_heritage, a.unesco_id,
+           a.tour_score, a.catalog_tier, a.lat, a.lon, a.is_world_heritage, a.unesco_id,
            COALESCE(SUM(i.status = 'confirmed'), 0) AS confirmed_count,
            COALESCE(SUM(i.status = 'pending'), 0) AS pending_count
     ${selectBody}
@@ -140,6 +151,7 @@ export function buildAttractionCountQuery(input: {
   filter?: AttractionFilter;
   continent?: string;
   country?: string;
+  tier?: CatalogTier;
 }) {
   const { countParams, selectBody } = buildListParts({
     ...input,
@@ -181,6 +193,7 @@ export async function listAttractions(input: {
   pageSize?: number;
   continent?: string;
   country?: string;
+  tier?: CatalogTier;
 }) {
   const { sql, params, page, pageSize } = buildAttractionListQuery(input);
   const countQ = buildAttractionCountQuery(input);
@@ -225,4 +238,43 @@ export async function getAttraction(qid: string, includeRejected = false) {
     attraction: attrRows[0],
     images: images.map((img) => attachImageUrls(img as { file_path: string } & typeof img)),
   };
+}
+
+export async function createAttraction(body: Record<string, unknown>) {
+  const normalized = normalizeAttractionFields(body, { forManualCreate: true });
+  if (!normalized) {
+    throw new AppError(400, 'VALIDATION', 'invalid attraction payload');
+  }
+
+  const [existing] = await pool.query<RowDataPacket[]>(
+    `SELECT wikidata_qid FROM attractions WHERE wikidata_qid = :qid`,
+    { qid: normalized.wikidata_qid },
+  );
+  if (existing[0]) {
+    throw new AppError(409, 'CONFLICT', 'attraction already exists');
+  }
+
+  try {
+    await pool.query<ResultSetHeader>(
+      `INSERT INTO attractions (
+         wikidata_qid, name_zh, name_en, countries_zh, country_primary_zh, type_zh, type_group,
+         lat, lon, is_world_heritage, unesco_id, tour_score, catalog_tier, meta_json
+       ) VALUES (
+         :wikidata_qid, :name_zh, :name_en, :countries_zh, :country_primary_zh, :type_zh, :type_group,
+         :lat, :lon, :is_world_heritage, :unesco_id, :tour_score, :catalog_tier, CAST(:meta_json AS JSON)
+       )`,
+      { ...normalized, catalog_tier: 'light' },
+    );
+  } catch (err: any) {
+    if (err?.code === 'ER_DUP_ENTRY') {
+      throw new AppError(409, 'CONFLICT', 'attraction already exists');
+    }
+    throw err;
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT * FROM attractions WHERE wikidata_qid = :qid`,
+    { qid: normalized.wikidata_qid },
+  );
+  return rows[0];
 }
