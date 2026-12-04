@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS attractions (
   name_zh VARCHAR(512) NULL,
   name_en VARCHAR(512) NULL,
   countries_zh VARCHAR(512) NULL,
+  country_primary_zh VARCHAR(128) NULL,
   type_zh VARCHAR(512) NULL,
   type_group VARCHAR(64) NULL,
   lat DOUBLE NULL,
@@ -11,12 +12,15 @@ CREATE TABLE IF NOT EXISTS attractions (
   is_world_heritage TINYINT(1) NOT NULL DEFAULT 0,
   unesco_id VARCHAR(64) NULL,
   tour_score INT NULL,
+  catalog_tier ENUM('light','medium','heavy') NOT NULL DEFAULT 'light',
   meta_json JSON NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_attractions_name_zh (name_zh(191)),
   KEY idx_attractions_name_en (name_en(191)),
-  KEY idx_attractions_tour_score (tour_score)
+  KEY idx_attractions_tour_score (tour_score),
+  KEY idx_attractions_country_primary (country_primary_zh),
+  KEY idx_attractions_catalog_tier (catalog_tier)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS attraction_images (
@@ -25,6 +29,8 @@ CREATE TABLE IF NOT EXISTS attraction_images (
   file_path VARCHAR(1024) NOT NULL,
   mime VARCHAR(128) NOT NULL,
   bytes INT UNSIGNED NOT NULL,
+  width INT UNSIGNED NULL,
+  height INT UNSIGNED NULL,
   source_platform VARCHAR(255) NOT NULL,
   author VARCHAR(255) NOT NULL,
   license VARCHAR(255) NOT NULL,

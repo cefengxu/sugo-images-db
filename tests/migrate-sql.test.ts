@@ -6,6 +6,12 @@ describe('SCHEMA_SQL', () => {
     expect(SCHEMA_SQL).toMatch(/CREATE TABLE IF NOT EXISTS attractions/i);
     expect(SCHEMA_SQL).toMatch(/CREATE TABLE IF NOT EXISTS attraction_images/i);
     expect(SCHEMA_SQL).toMatch(/wikidata_qid/);
+    expect(SCHEMA_SQL).toMatch(/country_primary_zh/);
+    expect(SCHEMA_SQL).toMatch(/idx_attractions_country_primary/);
     expect(SCHEMA_SQL).toMatch(/status ENUM\('pending','confirmed','rejected'\)/);
+    expect(SCHEMA_SQL).toMatch(/\bwidth INT UNSIGNED NULL/);
+    expect(SCHEMA_SQL).toMatch(/\bheight INT UNSIGNED NULL/);
+    expect(SCHEMA_SQL).toMatch(/catalog_tier ENUM\('light','medium','heavy'\) NOT NULL DEFAULT 'light'/);
+    expect(SCHEMA_SQL).toMatch(/idx_attractions_catalog_tier/);
   });
 });
