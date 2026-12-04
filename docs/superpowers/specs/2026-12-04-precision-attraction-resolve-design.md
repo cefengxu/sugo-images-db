@@ -18,10 +18,12 @@ Callers will need an online resolve path (name → attraction). Confirmed images
 - **DB-first:** schema must support future online resolve; additive and rollback-friendly.
 - **Images later:** resolve returns attraction identity only; no image payload required in this phase.
 - **Compatibility:** existing `GET /api/v1/lookup` behavior stays unchanged in this phase.
+- **Admin frontend unchanged:** do not change the current admin UI search/filter experience (`public/index.html`, `public/app.js`, `public/styles.css`) or the list/detail APIs it already calls (`GET /api/attractions`, geo facets, etc.). New resolve capability is additive API-only for other systems; no admin UI wiring in this phase.
 
 ## Non-goals (this phase)
 
 - Replacing or tightening production `/api/v1/lookup` fuzzy matching.
+- Any change to admin frontend retrieval UX or its existing request contracts.
 - Returning signed image URLs from the new resolve API.
 - Overwriting `attractions.name_zh` / `name_en`.
 - Full-text / embedding / fuzzy ranking as the primary matcher.
@@ -85,9 +87,10 @@ Algorithm:
 
 Errors follow existing `{ error: { code, message } }` only for transport/validation failures (e.g. missing param if enforced), not for “not found”.
 
-### Relationship to lookup
+### Relationship to lookup and admin UI
 
 - `/api/v1/lookup` remains as-is (including fuzzy and confirmed images).
+- Admin console continues to search via existing attractions list APIs; it must not be switched to `/api/v1/resolve`, and `public/*` must not be edited for this feature in this phase.
 - New clients that need precision-first identity should call `/api/v1/resolve` first; image fetch can use lookup or a later dedicated image API after confirmations exist.
 
 ## Alias import pipeline
@@ -146,11 +149,13 @@ Success for this phase: unique hits rise vs exact-only baseline on primary names
 3. `services/resolve.ts` + `routes/resolve.ts` mounted near lookup.
 4. Wikidata alias import script + npm script.
 5. Eval script mode or sibling script for resolve metrics.
-6. README note: resolve vs lookup; rollback levels.
+6. README note: resolve vs lookup; rollback levels; admin UI search unchanged.
+7. Do not modify `public/` for resolve.
 
 ## Open decisions locked by this spec
 
 - Multi-QID → treat as miss (no candidate list in v1).
 - Old lookup fuzzy path unchanged this phase.
+- Admin frontend search/filter behavior and `public/` assets unchanged this phase.
 - Images not returned by resolve.
 - Alias ingestion is automated Wikidata; `manual` source reserved for rare overrides later, not the bulk path.
