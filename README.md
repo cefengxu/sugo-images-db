@@ -14,6 +14,18 @@ npm run dev
 
 导入默认读取 `docs/data/tour_common_attractions.xlsx`（约 1.1 万条常用景点）。该文件目前未纳入 git，请从项目主目录或数据源拷贝到上述路径后再执行 `npm run import:attractions`；也可传入自定义路径：`npx tsx scripts/import-attractions.ts /path/to/file.xlsx`。
 
+**扩名单导入（Wikidata 中度景点）**：`npm run import:wikidata-major` 默认读取 `docs/data/wikidata_major_attractions.xlsx`（同样未纳入 git，勿将 `docs/data/*.xlsx` 提交进仓库）。仅 **INSERT**：库中已有 QID 跳过、不更新；新行 `catalog_tier='medium'`。入库前过滤：`name_zh` 非空且 `sitelinks ≥ 6`。可先演练：`npm run import:wikidata-major -- --dry-run`（输出 JSON 含 `would_insert` 等计数，不写库）。自定义路径：`npm run import:wikidata-major -- --dry-run /path/to/file.xlsx`。
+
+**景点级别 `catalog_tier`**（管理台与列表 API 筛选用）：
+
+| 值 | 含义 | 典型来源 |
+|----|------|----------|
+| `light` | 轻度 | 常用表 `import:attractions` 新插入行；存量行 migrate 后默认为 `light` |
+| `medium` | 中度 | `import:wikidata-major` 新插入行 |
+| `heavy` | 重度 | 预留，本期无导入脚本 |
+
+常用表 upsert 时 INSERT 设 `light`，`ON DUPLICATE KEY UPDATE` **不修改**已有行的 `catalog_tier`。人工 `POST /api/attractions` 默认 `light`。
+
 默认监听 **`0.0.0.0:1016`**（`HOST` / `PORT` 可覆盖）。本机打开 `http://127.0.0.1:1016/`；远程用服务器公网/内网 IP + 端口访问。
 
 其他脚本：
@@ -25,6 +37,7 @@ npm run dev
 | `npm test` | Vitest 单元与 API 测试 |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run backfill:country` | 按 `countries_zh` 回填 `country_primary_zh`（migrate 后或存量数据） |
+| `npm run import:wikidata-major` | 从 Wikidata 扩名单 xlsx **仅插入**中度景点（见上文过滤与 `--dry-run`） |
 | `npm run migrate:oss` | 将本地 `uploads/` 存量图上传到 OSS 并删除本地副本 |
 
 导入与回填会写入 `country_primary_zh`（取 `countries_zh` 中 `|` 分隔的第一段），供大洲/国家筛选索引。
@@ -32,7 +45,7 @@ npm run dev
 ### OSS 图片存储
 
 - **写入**：上传 / 图库拉取时经内网 `OSS_ENDPOINT` 同步 `put`；`file_path` 存 object key（`{qid}/{uuid}.ext`）；成功后不保留本地主副本
-- **读取**：公网 `OSS_PUBLIC_ENDPOINT` 直链；管理页缩略图/主预览带 `x-oss-process` 压缩；lookup 返回原图公网 URL
+- **读取**：私有桶用公网 endpoint **签名 URL**（约 2 小时有效）；管理页缩略图/主预览带 `x-oss-process`；lookup 返回原图签名 URL
 - **删除**：`DELETE /api/images/:id` 删库行并删除 OSS 对象
 - **存量**：配齐 OSS 变量且 health 正常后执行 `npm run migrate:oss`
 
@@ -43,7 +56,8 @@ npm run dev
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | MySQL 连通性与 OSS 探测 |
-| GET | `/api/attractions` | 列表；返回 `items`、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize`、`continent`、`country` |
+| GET | `/api/attractions` | 列表；返回 `items`（含 `catalog_tier`）、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize`、`continent`、`country`、`tier=light\|medium\|heavy`（**精确匹配** `catalog_tier`） |
+| POST | `/api/attractions` | 人工补录景点；必填 `countries_zh` 且 `name_zh`/`name_en` 至少一个；`wikidata_qid` 可空（空则生成 `QL_`）；派生 `country_primary_zh`；`meta_json.source=manual` |
 | GET | `/api/geo/facets` | 大洲/国家级联选项与计数；可选 `continent=` 只返回该洲国家 |
 | GET | `/api/attractions/:qid` | 景点详情；`includeRejected=1` 含已拒绝图 |
 | POST | `/api/attractions/:qid/images` | 上传图片（multipart `file` + 元数据字段） |
@@ -52,7 +66,7 @@ npm run dev
 | POST | `/api/images/:id/confirm` | 确认图片 |
 | POST | `/api/images/:id/reject` | 拒绝图片 |
 | DELETE | `/api/images/:id` | 硬删除图片（删库行 + OSS 对象） |
-| GET | `/api/v1/lookup?name=` | 按中/英文名匹配景点，**仅返回 `confirmed` 图片**（最多 5 个景点、每景点最多 10 张图） |
+| GET | `/api/v1/lookup?name=` | 按中/英文名匹配景点，**仅返回 `confirmed` 图片**（最多 5 个景点、每景点最多 10 张图）；**本期不支持** `tier` 参数 |
 
 列表地理筛选：`country` 精确匹配 `country_primary_zh`；仅传 `continent` 时匹配该洲映射国家（`其他` 为未映射或空）。二者与 `q` / `filter` 可叠加。
 
