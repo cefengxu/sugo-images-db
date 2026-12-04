@@ -4,6 +4,7 @@ const state = {
   page: 1,
   q: '',
   filter: 'all',
+  tier: '',
   continent: '',
   country: '',
   selectedQid: null,
@@ -20,12 +21,16 @@ const state = {
   stats: { attractions: 0, annotated: 0 },
   geoContinents: [],
   geoCountries: [],
+  createCountries: [],
   stockOpen: false,
   stockQ: '',
   stockProviders: ['pexels', 'unsplash'],
   stockResults: [],
   stockQid: null,
   stockImportedKeys: [],
+  stockPreview: null,
+  sidePendingOpen: null,
+  sideConfirmedOpen: null,
 };
 
 function stockItemKey(item) {
@@ -39,6 +44,7 @@ function clearStockCache() {
   state.stockResults = [];
   state.stockQid = null;
   state.stockImportedKeys = [];
+  state.stockPreview = null;
 }
 
 const $ = (sel) => document.querySelector(sel);
@@ -66,6 +72,13 @@ function escapeHtml(s) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function tierLabel(tier) {
+  if (tier === 'light') return '轻度';
+  if (tier === 'medium') return '中度';
+  if (tier === 'heavy') return '重度';
+  return '';
 }
 
 function toast(message, isError = false) {
@@ -113,7 +126,7 @@ function renderListItems(items) {
   state.items = items;
   const list = $('#list');
   if (!items.length) {
-    list.innerHTML = '<p class="list-status">无匹配景点</p>';
+    list.innerHTML = '<p class="list-status">无匹配景点 — 试试清空筛选或换关键词</p>';
     state.focusIndex = -1;
     return;
   }
@@ -129,12 +142,14 @@ function renderListItems(items) {
     btn.dataset.qid = item.wikidata_qid;
     btn.dataset.index = String(index);
     const pending = Number(item.pending_count) > 0;
+    const tier = tierLabel(item.catalog_tier);
     btn.innerHTML = `
       <span class="rail__names">
         <span class="rail__zh">${escapeHtml(item.name_zh || '—')}</span>
         <span class="rail__en">${escapeHtml(item.name_en || item.countries_zh || '')}</span>
       </span>
       <span class="rail__badges">
+        ${tier ? '<span class="badge badge--tier">' + escapeHtml(tier) + '</span>' : ''}
         ${pending ? '<span class="badge badge--pending">待审 ' + (Number(item.pending_count) || 0) + '</span>' : ''}
         <span class="badge badge--count">${Number(item.confirmed_count) || 0}</span>
       </span>
@@ -215,6 +230,7 @@ function renderCountryOptions() {
 async function loadGeoFacets() {
   const params = new URLSearchParams();
   if (state.continent) params.set('continent', state.continent);
+  if (state.tier) params.set('tier', state.tier);
   const qs = params.toString();
   const data = await fetchJson(`/api/geo/facets${qs ? `?${qs}` : ''}`);
   if (!state.geoContinents.length) {
@@ -223,6 +239,39 @@ async function loadGeoFacets() {
   }
   state.geoCountries = data.countries || [];
   renderCountryOptions();
+  if (!state.continent) {
+    state.createCountries = data.countries || [];
+    renderCreateCountryOptions();
+  }
+}
+
+function renderCreateCountryOptions() {
+  const el = $('#create-country');
+  if (!el) return;
+  const current = el.value;
+  const opts = ['<option value="">请选择国家</option>'];
+  const names = [...state.createCountries]
+    .map((c) => c.name)
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, 'zh'));
+  for (const name of names) {
+    opts.push(
+      `<option value="${escapeHtml(name)}"${name === current ? ' selected' : ''}>${escapeHtml(name)}</option>`,
+    );
+  }
+  el.innerHTML = opts.join('');
+}
+
+function syncCreateUnescoVisibility() {
+  const heritage = $('#create-heritage');
+  const field = $('#create-unesco-field');
+  if (!heritage || !field) return;
+  const on = heritage.value === 'true';
+  field.hidden = !on;
+  if (!on) {
+    const input = field.querySelector('input[name="unesco_id"]');
+    if (input) input.value = '';
+  }
 }
 
 async function loadList(page = state.page) {
@@ -235,6 +284,7 @@ async function loadList(page = state.page) {
   if (state.q) params.set('q', state.q);
   if (state.continent) params.set('continent', state.continent);
   if (state.country) params.set('country', state.country);
+  if (state.tier) params.set('tier', state.tier);
 
   const list = $('#list');
   list.innerHTML = '<p class="list-status">加载中…</p>';
@@ -258,9 +308,36 @@ async function loadList(page = state.page) {
 }
 
 function caption(img) {
-  return [img.source_platform, img.author, img.license, img.commercial_ok ? '可商用' : '不可商用']
+  const size =
+    img.width != null && img.height != null ? `${img.width}×${img.height}` : null;
+  const attribution =
+    img.attribution_required == null
+      ? null
+      : img.attribution_required
+        ? '需署名'
+        : '无需署名';
+  return [
+    img.source_platform,
+    img.author,
+    img.license,
+    size,
+    img.commercial_ok ? '可商用' : '不可商用',
+    attribution,
+  ]
     .filter(Boolean)
     .join(' · ');
+}
+
+/** 与 stockImport 入库约定一致的图库预览许可文案（尚未写库，仅展示）。 */
+function stockLicensePreview(item) {
+  const provider = item?.provider === 'pexels' ? 'pexels' : 'unsplash';
+  return [
+    provider,
+    item?.author || '—',
+    provider === 'pexels' ? 'Pexels License' : 'Unsplash License',
+    '可商用',
+    provider === 'unsplash' ? '需署名' : '无需署名',
+  ].join(' · ');
 }
 
 function currentPending() {
@@ -277,18 +354,37 @@ function currentHeroImage() {
 }
 
 function syncShotActive() {
+  const stockPreviewing = Boolean(state.stockPreview);
   document.querySelectorAll('.pending-list .shot').forEach((el, j) => {
     el.classList.toggle(
       'shot--active',
-      state.heroMode === 'pending' && j === state.pendingIndex,
+      !stockPreviewing && state.heroMode === 'pending' && j === state.pendingIndex,
     );
   });
   document.querySelectorAll('.confirmed-list .shot').forEach((el, j) => {
     el.classList.toggle(
       'shot--active',
-      state.heroMode === 'confirmed' && j === state.confirmedIndex,
+      !stockPreviewing && state.heroMode === 'confirmed' && j === state.confirmedIndex,
     );
   });
+}
+
+function exitStockPreview({ grid, previewHost } = {}) {
+  if (!state.stockPreview) return;
+  state.stockPreview = null;
+  if (grid && previewHost) {
+    renderStockResults(grid, state.selectedQid, state.stockResults, previewHost);
+    renderStockPreview(previewHost, state.selectedQid, grid);
+  } else {
+    const host = document.querySelector('.stock-preview');
+    const resultsGrid = document.querySelector('.stock-results');
+    if (host && resultsGrid && state.selectedQid) {
+      renderStockResults(resultsGrid, state.selectedQid, state.stockResults, host);
+      renderStockPreview(host, state.selectedQid, resultsGrid);
+    }
+  }
+  paintHero($('#review-hero'));
+  syncShotActive();
 }
 
 function renderDetail(data) {
@@ -308,6 +404,8 @@ function renderDetail(data) {
     state.heroMode = 'confirmed';
     state.confirmedIndex = 0;
   }
+  // 图库大图只在点击卡片时进入主审区；详情重建/刷新不自动带回预览
+  state.stockPreview = null;
 
   const detail = $('#detail');
   detail.innerHTML = '';
@@ -325,6 +423,7 @@ function renderDetail(data) {
       <span><strong>${escapeHtml(a.countries_zh || '—')}</strong></span>
       <span>${escapeHtml(a.type_zh || '—')}</span>
       <span>分 ${a.tour_score != null ? escapeHtml(a.tour_score) : '—'}</span>
+      <span>级别 ${escapeHtml(tierLabel(a.catalog_tier) || '—')}</span>
       <span>${a.lat != null && a.lon != null ? `${a.lat}, ${a.lon}` : '—'}</span>
       <span>${a.is_world_heritage ? '世界遗产' : '非遗产'}${a.unesco_id ? ' · ' + escapeHtml(a.unesco_id) : ''}</span>
       <span>待审 ${pending.length} · 已确认 ${confirmed.length}</span>
@@ -345,67 +444,33 @@ function renderDetail(data) {
   const side = document.createElement('div');
   side.className = 'review__side';
 
-  const pendingLabel = document.createElement('p');
-  pendingLabel.className = 'section-label';
-  pendingLabel.textContent = '待审队列';
-  side.appendChild(pendingLabel);
+  side.appendChild(
+    buildSideFold({
+      title: '待审队列',
+      count: pending.length,
+      listClass: 'pending-list',
+      emptyText: '暂无待审',
+      openKey: 'sidePendingOpen',
+      defaultOpen: pending.length > 0,
+      items: pending,
+      mode: 'pending',
+      qid: a.wikidata_qid,
+    }),
+  );
 
-  const pendingList = document.createElement('div');
-  pendingList.className = 'pending-list';
-  if (!pending.length) {
-    pendingList.innerHTML = '<p class="list-status">暂无待审</p>';
-  } else {
-    pending.forEach((img, i) => {
-      const shot = document.createElement('button');
-      shot.type = 'button';
-      shot.className =
-        'shot' +
-        (state.heroMode === 'pending' && i === state.pendingIndex ? ' shot--active' : '');
-      shot.innerHTML = `
-        <img src="${escapeHtml(thumbSrc(img))}" alt="" loading="lazy" />
-        <p class="shot__cap">${escapeHtml(caption(img))}</p>
-      `;
-      shot.addEventListener('click', () => {
-        state.heroMode = 'pending';
-        state.pendingIndex = i;
-        paintHero($('#review-hero'));
-        syncShotActive();
-      });
-      pendingList.appendChild(shot);
-    });
-  }
-  side.appendChild(pendingList);
-
-  const confirmedLabel = document.createElement('p');
-  confirmedLabel.className = 'section-label';
-  confirmedLabel.textContent = '已确认';
-  side.appendChild(confirmedLabel);
-
-  const confirmedList = document.createElement('div');
-  confirmedList.className = 'confirmed-list';
-  if (!confirmed.length) {
-    confirmedList.innerHTML = '<p class="list-status">暂无</p>';
-  } else {
-    confirmed.forEach((img, i) => {
-      const shot = document.createElement('button');
-      shot.type = 'button';
-      shot.className =
-        'shot' +
-        (state.heroMode === 'confirmed' && i === state.confirmedIndex ? ' shot--active' : '');
-      shot.innerHTML = `
-        <img src="${escapeHtml(thumbSrc(img))}" alt="" loading="lazy" />
-        <p class="shot__cap">${escapeHtml(caption(img))}</p>
-      `;
-      shot.addEventListener('click', () => {
-        state.heroMode = 'confirmed';
-        state.confirmedIndex = i;
-        paintHero($('#review-hero'));
-        syncShotActive();
-      });
-      confirmedList.appendChild(shot);
-    });
-  }
-  side.appendChild(confirmedList);
+  side.appendChild(
+    buildSideFold({
+      title: '已确认',
+      count: confirmed.length,
+      listClass: 'confirmed-list',
+      emptyText: '暂无已确认图',
+      openKey: 'sideConfirmedOpen',
+      defaultOpen: confirmed.length > 0,
+      items: confirmed,
+      mode: 'confirmed',
+      qid: a.wikidata_qid,
+    }),
+  );
 
   side.appendChild(ingestPanel(a));
   review.appendChild(side);
@@ -413,25 +478,79 @@ function renderDetail(data) {
   detail.appendChild(body);
 }
 
+function buildSideFold({
+  title,
+  count,
+  listClass,
+  emptyText,
+  openKey,
+  defaultOpen,
+  items,
+  mode,
+  qid,
+}) {
+  const fold = document.createElement('details');
+  fold.className = 'side-fold';
+  const isOpen = state[openKey] == null ? defaultOpen : Boolean(state[openKey]);
+  fold.open = isOpen;
+
+  const summary = document.createElement('summary');
+  summary.textContent = `${title} · ${count}`;
+  fold.appendChild(summary);
+
+  fold.addEventListener('toggle', () => {
+    state[openKey] = fold.open;
+  });
+
+  const list = document.createElement('div');
+  list.className = listClass;
+  if (!items.length) {
+    list.innerHTML = `<p class="list-status">${escapeHtml(emptyText)}</p>`;
+  } else {
+    items.forEach((img, i) => {
+      const activeIndex = mode === 'confirmed' ? state.confirmedIndex : state.pendingIndex;
+      const shot = document.createElement('button');
+      shot.type = 'button';
+      shot.className =
+        'shot' +
+        (state.heroMode === mode && i === activeIndex && !state.stockPreview
+          ? ' shot--active'
+          : '');
+      shot.innerHTML = `
+        <img src="${escapeHtml(thumbSrc(img))}" alt="" loading="lazy" />
+        <p class="shot__cap">${escapeHtml(caption(img))}</p>
+      `;
+      shot.addEventListener('click', () => {
+        state.stockPreview = null;
+        state.heroMode = mode;
+        if (mode === 'confirmed') state.confirmedIndex = i;
+        else state.pendingIndex = i;
+        const host = document.querySelector('.stock-preview');
+        const resultsGrid = document.querySelector('.stock-results');
+        if (host && resultsGrid) {
+          renderStockResults(resultsGrid, qid, state.stockResults, host);
+          renderStockPreview(host, qid, resultsGrid);
+        }
+        paintHero($('#review-hero'));
+        syncShotActive();
+      });
+      list.appendChild(shot);
+    });
+  }
+  fold.appendChild(list);
+  return fold;
+}
+
 function ingestPanel(attraction) {
   const wrap = document.createElement('div');
   wrap.className = 'ingest';
 
-  const actions = document.createElement('div');
-  actions.className = 'ingest-actions';
-
-  const uploadDetails = uploadForm(attraction.wikidata_qid);
-  const stockDetails = stockFetchPanel(attraction);
-
-  actions.append(
-    Object.assign(document.createElement('span'), {
-      className: 'section-label',
-      textContent: '入库',
-    }),
-  );
-  wrap.appendChild(actions);
-  wrap.appendChild(uploadDetails);
-  wrap.appendChild(stockDetails);
+  const label = document.createElement('p');
+  label.className = 'section-label';
+  label.textContent = '添加图片';
+  wrap.appendChild(label);
+  wrap.appendChild(uploadForm(attraction.wikidata_qid));
+  wrap.appendChild(stockFetchPanel(attraction));
   return wrap;
 }
 
@@ -462,10 +581,12 @@ function stockFetchPanel(attraction) {
       <label><input type="checkbox" class="stock-unsplash"${providers.includes('unsplash') ? ' checked' : ''} /> Unsplash</label>
     </div>
     <div class="stock-grid"></div>
+    <div class="stock-preview" hidden></div>
   `;
   wrap.appendChild(body);
 
   const grid = body.querySelector('.stock-grid');
+  const previewHost = body.querySelector('.stock-preview');
 
   const syncProvidersFromUi = () => {
     const next = [];
@@ -490,6 +611,11 @@ function stockFetchPanel(attraction) {
   body.querySelector('.stock-pexels').addEventListener('change', syncProvidersFromUi);
   body.querySelector('.stock-unsplash').addEventListener('change', syncProvidersFromUi);
 
+  const paintStock = () => {
+    renderStockResults(grid, qid, state.stockResults, previewHost);
+    renderStockPreview(previewHost, qid, grid);
+  };
+
   const runSearch = async () => {
     const q = body.querySelector('.stock-q').value.trim();
     if (!q) {
@@ -502,6 +628,8 @@ function stockFetchPanel(attraction) {
       return;
     }
     grid.innerHTML = '<p class="list-status">检索中…</p>';
+    previewHost.hidden = true;
+    previewHost.innerHTML = '';
     try {
       const data = await fetchJson(
         `/api/stock/search?q=${encodeURIComponent(q)}&providers=${encodeURIComponent(state.stockProviders.join(','))}`,
@@ -511,8 +639,11 @@ function stockFetchPanel(attraction) {
       state.stockOpen = true;
       state.stockResults = data.results || [];
       state.stockImportedKeys = [];
+      state.stockPreview = null;
+      paintHero($('#review-hero'));
+      syncShotActive();
       wrap.open = true;
-      renderStockResults(grid, qid, state.stockResults);
+      paintStock();
     } catch (err) {
       grid.innerHTML = `<p class="list-status">检索失败: ${escapeHtml(err.message)}</p>`;
     }
@@ -527,37 +658,94 @@ function stockFetchPanel(attraction) {
   });
 
   if (cachedForQid && state.stockResults.length) {
-    renderStockResults(grid, qid, state.stockResults);
+    paintStock();
   }
 
   return wrap;
 }
 
-function renderStockResults(grid, qid, results) {
+function renderStockResults(grid, qid, results, previewHost) {
   grid.innerHTML = '';
   if (!results.length) {
     grid.innerHTML = '<p class="list-status">无结果</p>';
     return;
   }
+  const activeKey = state.stockPreview ? stockItemKey(state.stockPreview) : '';
   for (const item of results) {
     const key = stockItemKey(item);
     const imported = state.stockImportedKeys.includes(key);
+    const active = key === activeKey;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'stock-card' + (imported ? ' stock-card--imported' : '');
-    btn.disabled = imported;
+    btn.className =
+      'stock-card' +
+      (imported ? ' stock-card--imported' : '') +
+      (active ? ' stock-card--active' : '');
     btn.innerHTML = `
       <img src="${escapeHtml(item.thumbnail || item.image)}" alt="" loading="lazy" />
       <p class="stock-card__meta">${escapeHtml(item.provider)} · ${escapeHtml(item.author || '')}${imported ? ' · 已入待审' : ''}</p>
     `;
-    if (!imported) {
-      btn.addEventListener('click', () => importStock(qid, item));
-    }
+    btn.addEventListener('click', () => {
+      state.stockPreview = item;
+      renderStockResults(grid, qid, results, previewHost);
+      renderStockPreview(previewHost, qid, grid);
+      paintHero($('#review-hero'));
+      syncShotActive();
+    });
     grid.appendChild(btn);
   }
 }
 
-async function importStock(qid, item) {
+function renderStockPreview(host, qid, grid) {
+  if (!host) return;
+  const item = state.stockPreview;
+  if (!item) {
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+
+  const key = stockItemKey(item);
+  const imported = state.stockImportedKeys.includes(key);
+  host.hidden = false;
+  host.innerHTML = '';
+
+  const meta = document.createElement('p');
+  meta.className = 'stock-preview__meta';
+  meta.textContent = `预览在主审区 · ${stockLicensePreview(item)}${imported ? ' · 已入待审' : ''}`;
+  host.appendChild(meta);
+
+  const actions = document.createElement('div');
+  actions.className = 'stock-preview__actions';
+
+  if (!imported) {
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    joinBtn.className = 'btn btn--primary';
+    joinBtn.textContent = '加入待审';
+    joinBtn.addEventListener('click', () => importStock(qid, item, { grid, previewHost: host }));
+    actions.appendChild(joinBtn);
+  } else {
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.className = 'btn btn--secondary';
+    done.textContent = '已入待审';
+    done.disabled = true;
+    actions.appendChild(done);
+  }
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn btn--secondary';
+  closeBtn.textContent = '关闭预览';
+  closeBtn.addEventListener('click', () => {
+    exitStockPreview({ grid, previewHost: host });
+  });
+  actions.appendChild(closeBtn);
+  host.appendChild(actions);
+}
+
+async function importStock(qid, item, ui = {}) {
   const key = stockItemKey(item);
   try {
     await fetchJson(`/api/attractions/${encodeURIComponent(qid)}/images/from-stock`, {
@@ -575,6 +763,7 @@ async function importStock(qid, item) {
     if (!state.stockImportedKeys.includes(key)) state.stockImportedKeys.push(key);
     state.stockOpen = true;
     state.stockQid = qid;
+    state.stockPreview = null;
     toast(`已从 ${item.provider} 拉入待审`);
     await refreshAfterMutation(qid);
   } catch (err) {
@@ -582,8 +771,53 @@ async function importStock(qid, item) {
   }
 }
 
+function paintStockHero(hero, item) {
+  hero.innerHTML = '';
+  const frame = document.createElement('div');
+  frame.className = 'review__frame';
+  frame.innerHTML = `<img src="${escapeHtml(item.image)}" alt="图库预览" />`;
+  hero.appendChild(frame);
+
+  const key = stockItemKey(item);
+  const imported = state.stockImportedKeys.includes(key);
+  const bar = document.createElement('div');
+  bar.className = 'review__bar';
+  const pageLink = item.pageUrl
+    ? ` · <a href="${escapeHtml(item.pageUrl)}" target="_blank" rel="noopener">来源页</a>`
+    : '';
+  bar.innerHTML = `<p class="review__cap"><strong>图库预览</strong> · ${escapeHtml(stockLicensePreview(item))}${imported ? ' · 已入待审' : ''}${pageLink}</p>`;
+
+  const qid = state.selectedQid;
+  if (!imported && qid) {
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    joinBtn.className = 'btn btn--primary';
+    joinBtn.textContent = '加入待审 (a)';
+    joinBtn.addEventListener('click', () => {
+      const host = document.querySelector('.stock-preview');
+      const grid = document.querySelector('.stock-results');
+      importStock(qid, item, { grid, previewHost: host });
+    });
+    bar.appendChild(joinBtn);
+  }
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn btn--secondary';
+  closeBtn.textContent = '关闭预览 (Esc)';
+  closeBtn.addEventListener('click', () => exitStockPreview());
+  bar.appendChild(closeBtn);
+
+  hero.appendChild(bar);
+}
+
 function paintHero(hero) {
   if (!hero) return;
+  if (state.stockPreview) {
+    paintStockHero(hero, state.stockPreview);
+    return;
+  }
+
   const img = currentHeroImage();
   const isConfirmed = state.heroMode === 'confirmed';
   hero.innerHTML = '';
@@ -592,7 +826,7 @@ function paintHero(hero) {
   if (!img) {
     frame.innerHTML = isConfirmed
       ? '<p class="review__empty">暂无已确认图片</p>'
-      : '<p class="review__empty">没有待审图片 — 可点右侧已确认预览，或上传新图</p>';
+      : '<p class="review__empty">没有待审图片 — 可点右侧已确认缩略图，或从右侧上传 / 拉取图库</p>';
     hero.appendChild(frame);
     return;
   }
@@ -613,13 +847,13 @@ function paintHero(hero) {
   const prev = document.createElement('button');
   prev.type = 'button';
   prev.className = 'btn btn--secondary';
-  prev.textContent = '上一张';
+  prev.textContent = '上一张 ([)';
   prev.disabled = index <= 0;
   prev.addEventListener('click', () => shiftHero(-1));
   const next = document.createElement('button');
   next.type = 'button';
   next.className = 'btn btn--secondary';
-  next.textContent = '下一张';
+  next.textContent = '下一张 (])';
   next.disabled = index >= list.length - 1;
   next.addEventListener('click', () => shiftHero(1));
   nav.append(prev, next);
@@ -643,7 +877,7 @@ function paintHero(hero) {
   const deleteBtn = document.createElement('button');
   deleteBtn.type = 'button';
   deleteBtn.className = 'btn btn--secondary';
-  deleteBtn.textContent = '删除';
+  deleteBtn.textContent = '删除 (d)';
   deleteBtn.addEventListener('click', () => deleteHeroImage(img.id));
   bar.appendChild(deleteBtn);
 
@@ -651,6 +885,7 @@ function paintHero(hero) {
 }
 
 function shiftHero(delta) {
+  if (state.stockPreview) exitStockPreview();
   if (state.heroMode === 'confirmed') {
     const next = state.confirmedIndex + delta;
     if (next < 0 || next >= state.confirmed.length) return;
@@ -834,6 +1069,8 @@ async function selectDetail(qid, opts = {}) {
       state.pendingIndex = 0;
       state.confirmedIndex = 0;
       state.heroMode = 'pending';
+      state.sidePendingOpen = null;
+      state.sideConfirmedOpen = null;
     }
     renderDetail(data);
   } catch (err) {
@@ -877,7 +1114,7 @@ function bindKeys() {
       if (item) selectDetail(item.wikidata_qid);
       return;
     }
-    if ((e.key === 'c' || e.key === 'C') && state.heroMode === 'pending') {
+    if ((e.key === 'c' || e.key === 'C') && !state.stockPreview && state.heroMode === 'pending') {
       const img = currentPending();
       if (img) {
         e.preventDefault();
@@ -885,11 +1122,36 @@ function bindKeys() {
       }
       return;
     }
-    if ((e.key === 'r' || e.key === 'R') && state.heroMode === 'pending') {
+    if ((e.key === 'r' || e.key === 'R') && !state.stockPreview && state.heroMode === 'pending') {
       const img = currentPending();
       if (img) {
         e.preventDefault();
         rejectImage(img.id);
+      }
+      return;
+    }
+    if (e.key === 'Escape' && state.stockPreview) {
+      e.preventDefault();
+      exitStockPreview();
+      return;
+    }
+    if ((e.key === 'a' || e.key === 'A') && state.stockPreview) {
+      const item = state.stockPreview;
+      const key = stockItemKey(item);
+      const qid = state.selectedQid;
+      if (qid && !state.stockImportedKeys.includes(key)) {
+        e.preventDefault();
+        const host = document.querySelector('.stock-preview');
+        const grid = document.querySelector('.stock-results');
+        importStock(qid, item, { grid, previewHost: host });
+      }
+      return;
+    }
+    if ((e.key === 'd' || e.key === 'D') && !state.stockPreview) {
+      const img = currentHeroImage();
+      if (img) {
+        e.preventDefault();
+        deleteHeroImage(img.id);
       }
       return;
     }
@@ -925,6 +1187,19 @@ function bindEvents() {
 
   $('#filter').addEventListener('change', () => {
     state.filter = $('#filter').value;
+    loadList(1);
+  });
+
+  $('#tier')?.addEventListener('change', async () => {
+    state.tier = $('#tier').value;
+    state.page = 1;
+    state.selectedQid = null;
+    state.focusIndex = -1;
+    try {
+      await loadGeoFacets();
+    } catch (err) {
+      toast(`地理筛选加载失败: ${err.message}`, true);
+    }
     loadList(1);
   });
 
@@ -976,7 +1251,98 @@ function bindEvents() {
     if (e.key === 'Enter') $('#jump-page')?.click();
   });
 
+  const createPanel = $('#create-attraction');
+  const createForm = $('#create-attraction-form');
+  $('#create-attraction-btn')?.addEventListener('click', async () => {
+    if (!createPanel) return;
+    createPanel.open = !createPanel.open;
+    if (createPanel.open) {
+      if (!state.createCountries.length) {
+        try {
+          const data = await fetchJson('/api/geo/facets');
+          state.createCountries = data.countries || [];
+          renderCreateCountryOptions();
+        } catch (err) {
+          toast(`国家列表加载失败: ${err.message}`, true);
+        }
+      } else {
+        renderCreateCountryOptions();
+      }
+      syncCreateUnescoVisibility();
+      createForm?.querySelector('input[name="name_zh"]')?.focus();
+    }
+  });
+  $('#create-attraction-cancel')?.addEventListener('click', () => {
+    if (createPanel) createPanel.open = false;
+    createForm?.reset();
+    syncCreateUnescoVisibility();
+  });
+  $('#create-heritage')?.addEventListener('change', syncCreateUnescoVisibility);
+  createForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleCreateAttraction(createForm, createPanel);
+  });
+
   bindKeys();
+}
+
+async function handleCreateAttraction(form, panel) {
+  const fd = new FormData(form);
+  const name_zh = String(fd.get('name_zh') || '').trim();
+  const name_en = String(fd.get('name_en') || '').trim();
+  const countries_zh = String(fd.get('countries_zh') || '').trim();
+  if (!name_zh && !name_en) {
+    toast('请填写中文名或英文名', true);
+    return;
+  }
+  if (!countries_zh) {
+    toast('请填写国家', true);
+    return;
+  }
+
+  const payload = {
+    wikidata_qid: String(fd.get('wikidata_qid') || '').trim() || undefined,
+    name_zh: name_zh || undefined,
+    name_en: name_en || undefined,
+    countries_zh,
+    type_zh: String(fd.get('type_zh') || '').trim() || undefined,
+    type_group: String(fd.get('type_group') || '').trim() || undefined,
+    unesco_id: String(fd.get('unesco_id') || '').trim() || undefined,
+    is_world_heritage: String(fd.get('is_world_heritage') || 'false'),
+  };
+  const lat = String(fd.get('lat') || '').trim();
+  const lon = String(fd.get('lon') || '').trim();
+  const tour_score = String(fd.get('tour_score') || '').trim();
+  if (lat) payload.lat = Number(lat);
+  if (lon) payload.lon = Number(lon);
+  if (tour_score) payload.tour_score = Number(tour_score);
+
+  try {
+    const data = await fetchJson('/api/attractions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const qid = data.attraction?.wikidata_qid;
+    toast(`已补录 ${data.attraction?.name_zh || data.attraction?.name_en || qid}`);
+    form.reset();
+    syncCreateUnescoVisibility();
+    if (panel) panel.open = false;
+    try {
+      const data = await fetchJson('/api/geo/facets');
+      state.createCountries = data.countries || [];
+      renderCreateCountryOptions();
+      await loadGeoFacets();
+    } catch {
+      /* facets refresh is best-effort */
+    }
+    state.q = '';
+    $('#search').value = '';
+    await loadList(1);
+    if (qid) await selectDetail(qid);
+  } catch (err) {
+    toast(`补录失败: ${err.message}`, true);
+  }
 }
 
 async function initApp() {

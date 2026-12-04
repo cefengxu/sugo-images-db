@@ -15,12 +15,14 @@
   <body>
     <div class="app">
       <header class="chrome">
-        <h1 class="chrome__title">景点图库</h1>
+        <h1 class="chrome__title">IMGS.DB.CALIBRATION.PLAT</h1>
         <p id="progress" class="chrome__progress" title="已标注景点 / 全部景点">已标注 —/—</p>
         <p id="health" class="chrome__health" aria-live="polite">检测中…</p>
         <p class="chrome__keys" title="快捷键">
           <kbd>/</kbd>搜 <kbd>j</kbd>/<kbd>k</kbd>列表 <kbd>Enter</kbd>打开
           <kbd>c</kbd>确认 <kbd>r</kbd>拒绝
+          <kbd>[</kbd>/<kbd>]</kbd>换图
+          <kbd>a</kbd>加入待审 <kbd>Esc</kbd>关预览 <kbd>d</kbd>删除
         </p>
       </header>
 
@@ -41,8 +43,112 @@
               <option value="confirmed">已确认</option>
               <option value="none">无图</option>
             </select>
+            <select id="tier" class="input input--select" aria-label="级别">
+              <option value="">级别·全部</option>
+              <option value="light">轻度</option>
+              <option value="medium">中度</option>
+              <option value="heavy">重度</option>
+            </select>
             <button type="button" id="search-btn" class="btn btn--primary">查</button>
+            <select id="continent" class="input input--select input--geo" aria-label="大洲">
+              <option value="">大洲·全部</option>
+            </select>
+            <select id="country" class="input input--select input--geo" aria-label="国家">
+              <option value="">国家·全部</option>
+            </select>
+            <button type="button" id="create-attraction-btn" class="btn btn--secondary rail__create-btn">
+              补录
+            </button>
           </div>
+          <details id="create-attraction" class="rail__create">
+            <summary class="visually-hidden">补录景点表单</summary>
+            <form id="create-attraction-form" class="rail__create-form">
+              <label class="field">
+                <span class="field__label">Wikidata QID（可空，空则自动 QL_）</span>
+                <input type="text" name="wikidata_qid" class="input" placeholder="Q12345" autocomplete="off" />
+              </label>
+              <div class="rail__create-row">
+                <label class="field">
+                  <span class="field__label">中文名</span>
+                  <input type="text" name="name_zh" class="input" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span class="field__label">英文名</span>
+                  <input type="text" name="name_en" class="input" autocomplete="off" />
+                </label>
+              </div>
+              <label class="field">
+                <span class="field__label">国家（必填）</span>
+                <select name="countries_zh" id="create-country" class="input" required>
+                  <option value="">请选择国家</option>
+                </select>
+              </label>
+              <div class="rail__create-row">
+                <label class="field">
+                  <span class="field__label">类型</span>
+                  <select name="type_zh" class="input">
+                    <option value="">（空）</option>
+                    <option value="国家公园">国家公园</option>
+                    <option value="城堡">城堡</option>
+                    <option value="宫殿">宫殿</option>
+                    <option value="博物馆">博物馆</option>
+                    <option value="考古遗址">考古遗址</option>
+                    <option value="美术馆">美术馆</option>
+                    <option value="主题公园">主题公园</option>
+                    <option value="动物园">动物园</option>
+                    <option value="植物园">植物园</option>
+                    <option value="自然">自然</option>
+                    <option value="水族馆">水族馆</option>
+                    <option value="文化">文化</option>
+                    <option value="地铁站">地铁站</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field__label">类型组</span>
+                  <select name="type_group" class="input">
+                    <option value="">（空）</option>
+                    <option value="core">core</option>
+                    <option value="museum">museum</option>
+                    <option value="arch">arch</option>
+                    <option value="historic">historic</option>
+                    <option value="garden">garden</option>
+                  </select>
+                </label>
+              </div>
+              <div class="rail__create-row">
+                <label class="field">
+                  <span class="field__label">纬度</span>
+                  <input type="number" name="lat" class="input" step="any" />
+                </label>
+                <label class="field">
+                  <span class="field__label">经度</span>
+                  <input type="number" name="lon" class="input" step="any" />
+                </label>
+              </div>
+              <div class="rail__create-row">
+                <label class="field">
+                  <span class="field__label">世界遗产</span>
+                  <select name="is_world_heritage" id="create-heritage" class="input">
+                    <option value="false" selected>否</option>
+                    <option value="true">是</option>
+                  </select>
+                </label>
+                <label class="field" id="create-unesco-field" hidden>
+                  <span class="field__label">UNESCO ID</span>
+                  <input type="text" name="unesco_id" class="input" placeholder="遗产编号" />
+                </label>
+              </div>
+              <label class="field">
+                <span class="field__label">游览热度分 tour_score（可空）</span>
+                <input type="number" name="tour_score" class="input" step="1" placeholder="越高列表越靠前" />
+              </label>
+              <div class="rail__create-actions">
+                <button type="submit" class="btn btn--primary">保存</button>
+                <button type="button" id="create-attraction-cancel" class="btn btn--secondary">取消</button>
+              </div>
+              <p class="rail__create-hint">中/英文名至少填一个；国家必选以便地理筛选。</p>
+            </form>
+          </details>
           <div id="list" class="rail__list" role="listbox" aria-label="景点"></div>
           <nav class="rail__pager" aria-label="分页">
             <button type="button" id="prev-page" class="btn btn--secondary" disabled>上页</button>
@@ -58,13 +164,17 @@
 
         <section id="detail" class="stage" aria-label="审核区">
           <div class="stage__empty">
-            <p>从左侧选景点开始审核</p>
-            <p class="stage__hint">待审图会放大显示；<kbd>c</kbd> 确认 · <kbd>r</kbd> 拒绝</p>
+            <p>从列表选景点开始审核</p>
+            <p class="stage__hint">
+              待审图放大显示在此；可用 <kbd>/</kbd> 搜索，
+              <kbd>j</kbd>/<kbd>k</kbd> 移动列表，
+              <kbd>c</kbd> 确认 · <kbd>r</kbd> 拒绝
+            </p>
           </div>
         </section>
       </div>
     </div>
-    <div id="toast" class="toast" hidden role="status"></div>
+    <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
     <script src="/app.js" defer></script>
   </body>
 </html>
