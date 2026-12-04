@@ -21,19 +21,19 @@ async function main() {
       if (!m) continue;
       await conn.query(
         `INSERT INTO attractions (
-           wikidata_qid, name_zh, name_en, countries_zh, type_zh, type_group,
-           lat, lon, is_world_heritage, unesco_id, tour_score, meta_json
+           wikidata_qid, name_zh, name_en, countries_zh, country_primary_zh, type_zh, type_group,
+           lat, lon, is_world_heritage, unesco_id, tour_score, catalog_tier, meta_json
          ) VALUES (
-           :wikidata_qid, :name_zh, :name_en, :countries_zh, :type_zh, :type_group,
-           :lat, :lon, :is_world_heritage, :unesco_id, :tour_score, CAST(:meta_json AS JSON)
+           :wikidata_qid, :name_zh, :name_en, :countries_zh, :country_primary_zh, :type_zh, :type_group,
+           :lat, :lon, :is_world_heritage, :unesco_id, :tour_score, :catalog_tier, CAST(:meta_json AS JSON)
          )
          ON DUPLICATE KEY UPDATE
            name_zh=VALUES(name_zh), name_en=VALUES(name_en),
-           countries_zh=VALUES(countries_zh), type_zh=VALUES(type_zh),
-           type_group=VALUES(type_group), lat=VALUES(lat), lon=VALUES(lon),
+           countries_zh=VALUES(countries_zh), country_primary_zh=VALUES(country_primary_zh),
+           type_zh=VALUES(type_zh), type_group=VALUES(type_group), lat=VALUES(lat), lon=VALUES(lon),
            is_world_heritage=VALUES(is_world_heritage), unesco_id=VALUES(unesco_id),
            tour_score=VALUES(tour_score), meta_json=VALUES(meta_json)`,
-        m,
+        { ...m, catalog_tier: 'light' },
       );
       upserted += 1;
     }
