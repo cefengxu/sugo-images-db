@@ -1,4 +1,8 @@
-import { normalizeAttractionFields, type NormalizedAttraction } from './normalizeAttractionFields.js';
+import {
+  normalizeAttractionFields,
+  normalizeWikidataQid,
+  type NormalizedAttraction,
+} from './normalizeAttractionFields.js';
 
 export const MEDIUM_MIN_SITELINKS = 6;
 
@@ -25,8 +29,11 @@ export function mapWikidataMajorRow(
   opts: { importedAt?: Date } = {},
 ): MediumAttractionRow | null {
   try {
+    const qid = normalizeWikidataQid(row.wikidata_qid);
+    if (!qid) return null;
     const normalized = normalizeAttractionFields({
       ...row,
+      wikidata_qid: qid,
       is_world_heritage: deriveIsWorldHeritage(row) ? 'yes' : 'no',
     });
     if (!normalized) return null;

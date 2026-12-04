@@ -39,6 +39,10 @@ describe('mapWikidataMajorRow', () => {
     expect(mapWikidataMajorRow({ name_zh: 'x', sitelinks: 9 })).toBeNull();
   });
 
+  it('returns null on invalid qid', () => {
+    expect(mapWikidataMajorRow({ wikidata_qid: 'not-a-qid', name_zh: 'x', sitelinks: 9 })).toBeNull();
+  });
+
   it('maps medium row with audit meta and heritage', () => {
     const at = new Date('2026-12-04T00:00:00.000Z');
     const mapped = mapWikidataMajorRow(
