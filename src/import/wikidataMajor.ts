@@ -12,8 +12,6 @@ export function passesMediumCatalogFilter(
   row: Record<string, unknown>,
   minSitelinks = MEDIUM_MIN_SITELINKS,
 ): boolean {
-  const nameZh = String(row.name_zh ?? '').trim();
-  if (!nameZh) return false;
   const sl = Number(row.sitelinks);
   return Number.isFinite(sl) && sl >= minSitelinks;
 }
@@ -40,7 +38,7 @@ export function mapWikidataMajorRow(
 
     const meta = JSON.parse(normalized.meta_json) as Record<string, unknown>;
     meta.source = 'wikidata_major';
-    meta.import_filter = { name_zh: true, sitelinks_gte: MEDIUM_MIN_SITELINKS };
+    meta.import_filter = { sitelinks_gte: MEDIUM_MIN_SITELINKS };
     meta.imported_at = (opts.importedAt ?? new Date()).toISOString();
 
     return {

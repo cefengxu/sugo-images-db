@@ -7,12 +7,13 @@ import {
 } from '../src/import/wikidataMajor.js';
 
 describe('passesMediumCatalogFilter', () => {
-  it('requires name_zh and sitelinks >= 6', () => {
+  it('requires sitelinks >= 6; name_zh optional', () => {
     expect(passesMediumCatalogFilter({ name_zh: '故宫', sitelinks: 6 })).toBe(true);
     expect(passesMediumCatalogFilter({ name_zh: '故宫', sitelinks: 5 })).toBe(false);
-    expect(passesMediumCatalogFilter({ name_zh: '', sitelinks: 10 })).toBe(false);
-    expect(passesMediumCatalogFilter({ name_zh: '  ', sitelinks: 10 })).toBe(false);
-    expect(passesMediumCatalogFilter({ name_zh: 'x', sitelinks: '6' })).toBe(true);
+    expect(passesMediumCatalogFilter({ name_zh: '', sitelinks: 10 })).toBe(true);
+    expect(passesMediumCatalogFilter({ name_zh: '  ', sitelinks: 10 })).toBe(true);
+    expect(passesMediumCatalogFilter({ sitelinks: '6' })).toBe(true);
+    expect(passesMediumCatalogFilter({ sitelinks: 5 })).toBe(false);
   });
 
   it('exposes default threshold 6', () => {
@@ -70,9 +71,23 @@ describe('mapWikidataMajorRow', () => {
     expect(mapped!.country_primary_zh).toBe('厄瓜多尔');
     const meta = JSON.parse(mapped!.meta_json);
     expect(meta.source).toBe('wikidata_major');
-    expect(meta.import_filter).toEqual({ name_zh: true, sitelinks_gte: 6 });
+    expect(meta.import_filter).toEqual({ sitelinks_gte: 6 });
     expect(meta.imported_at).toBe('2026-12-04T00:00:00.000Z');
     expect(meta.sitelinks).toBe(134);
+  });
+
+  it('maps row without name_zh when name_en present', () => {
+    const mapped = mapWikidataMajorRow({
+      wikidata_qid: 'Q2',
+      name_en: 'Example Place',
+      countries_zh: '美国',
+      sitelinks: 8,
+    });
+    expect(mapped).not.toBeNull();
+    expect(mapped!.name_zh).toBeNull();
+    expect(mapped!.name_en).toBe('Example Place');
+    expect(mapped!.country_primary_zh).toBe('美国');
+    expect(mapped!.catalog_tier).toBe('medium');
   });
 
   it('returns null on invalid lat', () => {

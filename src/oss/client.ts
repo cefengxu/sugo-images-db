@@ -3,7 +3,10 @@ import OSS from 'ali-oss';
 import { config, isOssConfigured, isOssPublicConfigured } from '../config.js';
 import { AppError } from '../errors.js';
 
+export const SIGN_EXPIRES_SEC = 7200;
+
 let cached: InstanceType<typeof OSS> | null = null;
+let cachedSign: InstanceType<typeof OSS> | null = null;
 
 export function isOssReadyForWrite(): boolean {
   return isOssConfigured();
@@ -13,18 +16,20 @@ export function isOssReadyForRead(): boolean {
   return isOssConfigured() && isOssPublicConfigured();
 }
 
+function ossRegion(): string {
+  return config.oss.region.startsWith('oss-')
+    ? config.oss.region
+    : `oss-${config.oss.region || 'cn-guangzhou'}`;
+}
+
 export function getOssClient() {
   if (!isOssConfigured()) {
     throw new AppError(502, 'OSS_NOT_CONFIGURED', 'OSS is not configured');
   }
   if (cached) return cached;
 
-  const region = config.oss.region.startsWith('oss-')
-    ? config.oss.region
-    : `oss-${config.oss.region || 'cn-guangzhou'}`;
-
   cached = new OSS({
-    region,
+    region: ossRegion(),
     accessKeyId: config.oss.accessKeyId,
     accessKeySecret: config.oss.accessKeySecret,
     bucket: config.oss.bucket,
@@ -32,6 +37,38 @@ export function getOssClient() {
     secure: true,
   });
   return cached;
+}
+
+/** Client bound to public endpoint so signed URLs are browser-reachable. */
+export function getOssSignClient() {
+  if (!isOssReadyForRead()) {
+    throw new AppError(502, 'OSS_NOT_CONFIGURED', 'OSS is not configured');
+  }
+  if (cachedSign) return cachedSign;
+
+  const ep = (config.oss.publicEndpoint || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  cachedSign = new OSS({
+    region: ossRegion(),
+    accessKeyId: config.oss.accessKeyId,
+    accessKeySecret: config.oss.accessKeySecret,
+    bucket: config.oss.bucket,
+    endpoint: ep,
+    secure: true,
+  });
+  return cachedSign;
+}
+
+export function signObjectUrl(
+  key: string,
+  opts: { expires?: number; process?: string } = {},
+): string {
+  const client = getOssSignClient();
+  const k = String(key || '').replace(/^\/+/, '');
+  const params: { expires: number; process?: string } = {
+    expires: opts.expires ?? SIGN_EXPIRES_SEC,
+  };
+  if (opts.process) params.process = opts.process;
+  return client.signatureUrl(k, params);
 }
 
 export async function putObject(key: string, buffer: Buffer, mime: string) {
@@ -70,4 +107,5 @@ export async function deleteObject(key: string) {
 /** Test helper */
 export function resetOssClientCache() {
   cached = null;
+  cachedSign = null;
 }

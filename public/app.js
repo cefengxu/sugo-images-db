@@ -81,6 +81,12 @@ function tierLabel(tier) {
   return '';
 }
 
+function tierBadgeClass(tier) {
+  if (tier === 'medium') return 'badge badge--tier badge--tier-medium';
+  if (tier === 'heavy') return 'badge badge--tier badge--tier-heavy';
+  return 'badge badge--tier';
+}
+
 function toast(message, isError = false) {
   const el = $('#toast');
   el.hidden = false;
@@ -107,19 +113,44 @@ async function loadHealth() {
   try {
     const data = await fetchJson('/api/health');
     const mysql = data.mysql?.ok ? 'MySQL 正常' : `MySQL 异常${data.mysql?.error ? `: ${data.mysql.error}` : ''}`;
-    const oss =
+    const ossFull =
       data.oss?.status === 'ok'
         ? 'OSS 正常'
         : data.oss?.status === 'unconfigured'
           ? 'OSS 未配置'
           : `OSS 异常: ${data.oss?.message || 'unknown'}`;
+    const oss =
+      ossFull.length > 42 && data.oss?.status === 'error'
+        ? `${ossFull.slice(0, 39)}…`
+        : ossFull;
     const warn = !data.mysql?.ok || data.oss?.status === 'error';
-    el.textContent = `${mysql} · ${oss}`;
+    const line = `${mysql} · ${oss}`;
+    el.textContent = line;
+    el.title = `${mysql} · ${ossFull}`;
     el.classList.toggle('chrome__health--warn', warn);
   } catch (err) {
     el.textContent = `健康检查失败: ${err.message}`;
+    el.title = el.textContent;
     el.classList.add('chrome__health--warn');
   }
+}
+
+function bindBrokenMedia(imgEl, { label, asShot = false } = {}) {
+  if (!imgEl) return;
+  imgEl.addEventListener(
+    'error',
+    () => {
+      const wrap = imgEl.parentElement;
+      if (!wrap) return;
+      imgEl.remove();
+      const p = document.createElement(asShot ? 'span' : 'p');
+      p.className = asShot ? 'shot__broken' : 'review__empty';
+      p.textContent = label || '预览不可用';
+      wrap.appendChild(p);
+      if (!asShot) wrap.classList.add('review__frame--failed');
+    },
+    { once: true },
+  );
 }
 
 function renderListItems(items) {
@@ -143,13 +174,17 @@ function renderListItems(items) {
     btn.dataset.index = String(index);
     const pending = Number(item.pending_count) > 0;
     const tier = tierLabel(item.catalog_tier);
+    const title = item.name_zh || item.name_en || '—';
+    const subtitle = item.name_zh
+      ? item.name_en || item.countries_zh || ''
+      : item.countries_zh || '';
     btn.innerHTML = `
       <span class="rail__names">
-        <span class="rail__zh">${escapeHtml(item.name_zh || '—')}</span>
-        <span class="rail__en">${escapeHtml(item.name_en || item.countries_zh || '')}</span>
+        <span class="rail__zh">${escapeHtml(title)}</span>
+        <span class="rail__en">${escapeHtml(subtitle)}</span>
       </span>
       <span class="rail__badges">
-        ${tier ? '<span class="badge badge--tier">' + escapeHtml(tier) + '</span>' : ''}
+        ${tier ? '<span class="' + tierBadgeClass(item.catalog_tier) + '">' + escapeHtml(tier) + '</span>' : ''}
         ${pending ? '<span class="badge badge--pending">待审 ' + (Number(item.pending_count) || 0) + '</span>' : ''}
         <span class="badge badge--count">${Number(item.confirmed_count) || 0}</span>
       </span>
@@ -416,9 +451,13 @@ function renderDetail(data) {
 
   const head = document.createElement('header');
   head.className = 'stage__head';
+  const stageTitle = a.name_zh || a.name_en || '—';
+  const stageSubParts = [];
+  if (a.name_zh && a.name_en) stageSubParts.push(a.name_en);
+  stageSubParts.push(a.wikidata_qid || '');
   head.innerHTML = `
-    <h2 class="stage__title">${escapeHtml(a.name_zh || '—')}</h2>
-    <p class="stage__sub">${escapeHtml(a.name_en || '')} · ${escapeHtml(a.wikidata_qid || '')}</p>
+    <h2 class="stage__title">${escapeHtml(stageTitle)}</h2>
+    <p class="stage__sub">${escapeHtml(stageSubParts.filter(Boolean).join(' · '))}</p>
     <p class="meta-strip">
       <span><strong>${escapeHtml(a.countries_zh || '—')}</strong></span>
       <span>${escapeHtml(a.type_zh || '—')}</span>
@@ -520,6 +559,7 @@ function buildSideFold({
         <img src="${escapeHtml(thumbSrc(img))}" alt="" loading="lazy" />
         <p class="shot__cap">${escapeHtml(caption(img))}</p>
       `;
+      bindBrokenMedia(shot.querySelector('img'), { label: '无预览', asShot: true });
       shot.addEventListener('click', () => {
         state.stockPreview = null;
         state.heroMode = mode;
@@ -776,6 +816,7 @@ function paintStockHero(hero, item) {
   const frame = document.createElement('div');
   frame.className = 'review__frame';
   frame.innerHTML = `<img src="${escapeHtml(item.image)}" alt="图库预览" />`;
+  bindBrokenMedia(frame.querySelector('img'), { label: '图库预览不可用' });
   hero.appendChild(frame);
 
   const key = stockItemKey(item);
@@ -831,6 +872,9 @@ function paintHero(hero) {
     return;
   }
   frame.innerHTML = `<img src="${escapeHtml(previewSrc(img))}" alt="${isConfirmed ? '已确认预览' : '待审预览'}" />`;
+  bindBrokenMedia(frame.querySelector('img'), {
+    label: isConfirmed ? '已确认预览不可用（检查 OSS）' : '待审预览不可用（检查 OSS）',
+  });
   hero.appendChild(frame);
 
   const bar = document.createElement('div');

@@ -14,7 +14,7 @@ npm run dev
 
 导入默认读取 `docs/data/tour_common_attractions.xlsx`（约 1.1 万条常用景点）。该文件目前未纳入 git，请从项目主目录或数据源拷贝到上述路径后再执行 `npm run import:attractions`；也可传入自定义路径：`npx tsx scripts/import-attractions.ts /path/to/file.xlsx`。
 
-**扩名单导入（Wikidata 中度景点）**：`npm run import:wikidata-major` 默认读取 `docs/data/wikidata_major_attractions.xlsx`（同样未纳入 git，勿将 `docs/data/*.xlsx` 提交进仓库）。仅 **INSERT**：库中已有 QID 跳过、不更新；新行 `catalog_tier='medium'`。入库前过滤：`name_zh` 非空且 `sitelinks ≥ 6`。可先演练：`npm run import:wikidata-major -- --dry-run`（输出 JSON 含 `would_insert` 等计数，不写库）。自定义路径：`npm run import:wikidata-major -- --dry-run /path/to/file.xlsx`。
+**扩名单导入（Wikidata 中度景点）**：`npm run import:wikidata-major` 默认读取 `docs/data/wikidata_major_attractions.xlsx`（同样未纳入 git，勿将 `docs/data/*.xlsx` 提交进仓库）。仅 **INSERT**：库中已有 QID 跳过、不更新；新行 `catalog_tier='medium'`。入库前过滤：`sitelinks ≥ 6`（不再要求中文名；无 `name_zh` 时可用 `name_en` / `countries_zh`）。可先演练：`npm run import:wikidata-major -- --dry-run`（输出 JSON 含 `would_insert` 等计数，不写库）。自定义路径：`npm run import:wikidata-major -- --dry-run /path/to/file.xlsx`。
 
 **景点级别 `catalog_tier`**（管理台与列表 API 筛选用）：
 
