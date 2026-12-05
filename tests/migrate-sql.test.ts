@@ -14,4 +14,12 @@ describe('SCHEMA_SQL', () => {
     expect(SCHEMA_SQL).toMatch(/catalog_tier ENUM\('light','medium','heavy'\) NOT NULL DEFAULT 'light'/);
     expect(SCHEMA_SQL).toMatch(/idx_attractions_catalog_tier/);
   });
+
+  it('creates attraction_aliases', () => {
+    expect(SCHEMA_SQL).toMatch(/CREATE TABLE IF NOT EXISTS attraction_aliases/i);
+    expect(SCHEMA_SQL).toMatch(/alias_norm VARCHAR\(512\) NOT NULL/);
+    expect(SCHEMA_SQL).toMatch(/UNIQUE KEY uk_alias_norm_qid \(alias_norm\(191\), wikidata_qid\)/);
+    expect(SCHEMA_SQL).toMatch(/KEY idx_aliases_norm \(alias_norm\(191\)\)/);
+    expect(SCHEMA_SQL).toMatch(/KEY idx_aliases_qid \(wikidata_qid\)/);
+  });
 });

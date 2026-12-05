@@ -54,6 +54,33 @@ describe('buildAttractionListQuery', () => {
     expect(sql).toMatch(/a\.catalog_tier/); // selected
     expect(params.tier).toBe('medium');
   });
+
+  it('matches alias_norm exactly for LLM-style names', () => {
+    const { sql, params } = buildAttractionListQuery({ q: 'The Eiffel Tower', page: 1, pageSize: 50 });
+    expect(sql).toMatch(/attraction_aliases/);
+    expect(sql).toMatch(/alias_norm = :qNorm/);
+    expect(params.qNorm).toBe('eiffel tower');
+    expect(params.qLike).toBe('%The Eiffel Tower%');
+  });
+
+  it('normalizes trailing place suffixes for alias lookup', () => {
+    const { params } = buildAttractionListQuery({ q: 'Great Wall of China', page: 1 });
+    expect(params.qNorm).toBe('great wall');
+  });
+
+  it('ranks exact matches first', () => {
+    const { sql, params } = buildAttractionListQuery({ q: 'Eiffel Tower', page: 1 });
+    expect(sql).toMatch(/ORDER BY \(a\.name_zh = :qExact/);
+    expect(params.qExact).toBe('Eiffel Tower');
+    expect(params.qNorm).toBe('eiffel tower');
+  });
+
+  it('skips the alias clause when the normalized query is empty', () => {
+    const { sql, params } = buildAttractionListQuery({ q: '(Paris)', page: 1 });
+    expect(sql).not.toMatch(/attraction_aliases/);
+    expect(params.qNorm).toBeUndefined();
+    expect(params.qLike).toBe('%(Paris)%');
+  });
 });
 
 describe('buildAttractionCountQuery', () => {
@@ -74,5 +101,11 @@ describe('buildAttractionCountQuery', () => {
     const { sql, params } = buildAttractionCountQuery({ tier: 'light' });
     expect(sql).toMatch(/a\.catalog_tier = :tier/);
     expect(params.tier).toBe('light');
+  });
+
+  it('count query includes alias matches', () => {
+    const { sql, params } = buildAttractionCountQuery({ q: 'Elizabeth Tower' });
+    expect(sql).toMatch(/alias_norm = :qNorm/);
+    expect(params.qNorm).toBe('elizabeth tower');
   });
 });
