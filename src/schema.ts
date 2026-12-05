@@ -46,4 +46,19 @@ CREATE TABLE IF NOT EXISTS attraction_images (
   CONSTRAINT fk_images_attraction FOREIGN KEY (wikidata_qid)
     REFERENCES attractions(wikidata_qid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS attraction_aliases (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  wikidata_qid VARCHAR(32) NOT NULL,
+  alias VARCHAR(512) NOT NULL,
+  alias_norm VARCHAR(512) NOT NULL,
+  lang VARCHAR(16) NULL,
+  source VARCHAR(32) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_alias_norm_qid (alias_norm(191), wikidata_qid),
+  KEY idx_aliases_norm (alias_norm(191)),
+  KEY idx_aliases_qid (wikidata_qid),
+  CONSTRAINT fk_aliases_attraction FOREIGN KEY (wikidata_qid)
+    REFERENCES attractions(wikidata_qid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `;

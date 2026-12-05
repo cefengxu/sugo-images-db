@@ -56,7 +56,7 @@ npm run dev
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | MySQL 连通性与 OSS 探测 |
-| GET | `/api/attractions` | 列表；返回 `items`（含 `catalog_tier`）、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize`、`continent`、`country`、`tier=light\|medium\|heavy`（**精确匹配** `catalog_tier`） |
+| GET | `/api/attractions` | 列表；返回 `items`（含 `catalog_tier`）、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize`、`continent`、`country`、`tier=light\|medium\|heavy`（**精确匹配** `catalog_tier`）。`q` 除中英文名子串匹配外，还会归一化后精确匹配 `attraction_aliases.alias_norm`（如 `The Eiffel Tower`、`Great Wall of China`），精确命中排前面 |
 | POST | `/api/attractions` | 人工补录景点；必填 `countries_zh` 且 `name_zh`/`name_en` 至少一个；`wikidata_qid` 可空（空则生成 `QL_`）；派生 `country_primary_zh`；`meta_json.source=manual` |
 | GET | `/api/geo/facets` | 大洲/国家级联选项与计数；可选 `continent=` 只返回该洲国家 |
 | GET | `/api/attractions/:qid` | 景点详情；`includeRejected=1` 含已拒绝图 |
