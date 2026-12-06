@@ -31,6 +31,7 @@ const state = {
   stockPreview: null,
   sidePendingOpen: null,
   sideConfirmedOpen: null,
+  urlResignTriedQid: null,
 };
 
 function stockItemKey(item) {
@@ -79,6 +80,42 @@ function tierLabel(tier) {
   if (tier === 'medium') return '中度';
   if (tier === 'heavy') return '重度';
   return '';
+}
+
+
+async function resignDetailUrlsOnce() {
+  const qid = state.selectedQid;
+  if (!qid || state.urlResignTriedQid === qid) return false;
+  state.urlResignTriedQid = qid;
+  try {
+    await selectDetail(qid, { keepFocus: true, softReload: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function bindBrokenMedia(imgEl, { label, asShot = false } = {}) {
+  if (!imgEl) return;
+  imgEl.addEventListener(
+    'error',
+    async () => {
+      const qid = state.selectedQid;
+      if (qid && state.urlResignTriedQid !== qid) {
+        const ok = await resignDetailUrlsOnce();
+        if (ok) return;
+      }
+      const wrap = imgEl.parentElement;
+      if (!wrap || !imgEl.isConnected) return;
+      imgEl.remove();
+      const p = document.createElement(asShot ? 'span' : 'p');
+      p.className = asShot ? 'shot__broken' : 'review__empty';
+      p.textContent = label || '预览不可用';
+      wrap.appendChild(p);
+      if (!asShot) wrap.classList.add('review__frame--failed');
+    },
+    { once: true },
+  );
 }
 
 function toast(message, isError = false) {
@@ -414,6 +451,14 @@ function renderDetail(data) {
   const body = document.createElement('div');
   body.className = 'stage__body';
 
+  const aliases = Array.isArray(data.aliases) ? data.aliases : [];
+  const aliasStrip = aliases.length
+    ? `<p class="alias-strip" title="${escapeHtml(aliases.map((x) => x.alias).join(' · '))}">
+        <span class="alias-strip__label">别名</span>
+        ${aliases.map((x) => `<span>${escapeHtml(x.alias)}</span>`).join('<span class="alias-strip__sep">·</span>')}
+      </p>`
+    : '';
+
   const head = document.createElement('header');
   head.className = 'stage__head';
   head.innerHTML = `
@@ -428,6 +473,7 @@ function renderDetail(data) {
       <span>${a.is_world_heritage ? '世界遗产' : '非遗产'}${a.unesco_id ? ' · ' + escapeHtml(a.unesco_id) : ''}</span>
       <span>待审 ${pending.length} · 已确认 ${confirmed.length}</span>
     </p>
+    ${aliasStrip}
   `;
   body.appendChild(head);
 
@@ -520,6 +566,7 @@ function buildSideFold({
         <img src="${escapeHtml(thumbSrc(img))}" alt="" loading="lazy" />
         <p class="shot__cap">${escapeHtml(caption(img))}</p>
       `;
+      bindBrokenMedia(shot.querySelector('img'), { label: '无预览', asShot: true });
       shot.addEventListener('click', () => {
         state.stockPreview = null;
         state.heroMode = mode;
@@ -831,6 +878,9 @@ function paintHero(hero) {
     return;
   }
   frame.innerHTML = `<img src="${escapeHtml(previewSrc(img))}" alt="${isConfirmed ? '已确认预览' : '待审预览'}" />`;
+  bindBrokenMedia(frame.querySelector('img'), {
+    label: isConfirmed ? '已确认预览不可用（检查 OSS）' : '待审预览不可用（检查 OSS）',
+  });
   hero.appendChild(frame);
 
   const bar = document.createElement('div');
@@ -1054,6 +1104,9 @@ async function selectDetail(qid, opts = {}) {
   if (state.stockQid && state.stockQid !== qid) {
     clearStockCache();
   }
+  if (!opts.softReload || state.selectedQid !== qid) {
+    state.urlResignTriedQid = null;
+  }
   state.selectedQid = qid;
   if (!opts.keepFocus) {
     const idx = state.items.findIndex((i) => i.wikidata_qid === qid);
@@ -1061,7 +1114,9 @@ async function selectDetail(qid, opts = {}) {
   }
   syncFocusClass();
   const detail = $('#detail');
-  detail.innerHTML = '<div class="stage__empty"><p>加载详情…</p></div>';
+  if (!opts.softReload) {
+    detail.innerHTML = '<div class="stage__empty"><p>加载详情…</p></div>';
+  }
 
   try {
     const data = await fetchJson(`/api/attractions/${encodeURIComponent(qid)}`);

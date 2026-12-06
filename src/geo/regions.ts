@@ -15,13 +15,10 @@ export type Continent = (typeof CONTINENTS)[number];
 export const COUNTRY_TO_CONTINENT: Record<string, Continent> = {
   // Asia
   中华人民共和国: '亚洲',
-  中国: '亚洲',
   中华民国: '亚洲',
   日本: '亚洲',
   大韩民国: '亚洲',
-  韩国: '亚洲',
   朝鲜民主主义人民共和国: '亚洲',
-  朝鲜: '亚洲',
   印度: '亚洲',
   印度尼西亚: '亚洲',
   泰国: '亚洲',
@@ -40,6 +37,7 @@ export const COUNTRY_TO_CONTINENT: Record<string, Continent> = {
   黎巴嫩: '亚洲',
   巴勒斯坦: '亚洲',
   沙特阿拉伯: '亚洲',
+  阿拉伯联合酋长国: '亚洲',
   阿联酋: '亚洲',
   卡塔尔: '亚洲',
   科威特: '亚洲',
@@ -58,9 +56,9 @@ export const COUNTRY_TO_CONTINENT: Record<string, Continent> = {
   阿富汗: '亚洲',
   孟加拉国: '亚洲',
   斯里兰卡: '亚洲',
+  马尔代夫: '亚洲',
   尼泊尔: '亚洲',
   不丹: '亚洲',
-  蒙古: '亚洲',
   蒙古国: '亚洲',
   // Europe
   意大利: '欧洲',
@@ -130,6 +128,7 @@ export const COUNTRY_TO_CONTINENT: Record<string, Continent> = {
   博茨瓦纳: '非洲',
   马达加斯加: '非洲',
   毛里求斯: '非洲',
+  塞舌尔: '非洲',
   // North America
   美国: '北美洲',
   加拿大: '北美洲',

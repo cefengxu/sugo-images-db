@@ -11,6 +11,7 @@
     "migrate:oss": "tsx scripts/migrate-local-to-oss.ts",
     "import:attractions": "tsx scripts/import-attractions.ts",
     "import:wikidata-major": "tsx scripts/import-wikidata-major.ts",
+    "import:wikidata-we-heavy": "tsx scripts/import-wikidata-we-heavy.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

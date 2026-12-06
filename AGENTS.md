@@ -15,7 +15,7 @@
 - **签名 URL ~2h**（`SIGN_EXPIRES_SEC = 7200`）：不要当永久链接。
 - **`optionalAuth` 本期始终放行**（`src/middleware/auth.ts`）；写接口未强制 JWT。
 - **lookup 只见 `confirmed`**；pending/rejected 不出现在 `/api/v1/lookup`；lookup **不按** `catalog_tier` 筛选（列表/地理 facets 可用 `tier=`）。
-- **级别列 `catalog_tier`**：`light` / `medium` / `heavy`（轻度/中度/重度）；扩名单见 `npm run import:wikidata-major`（`src/import/wikidataMajor.ts`、`scripts/import-wikidata-major.ts`），勿提交 `docs/data/*.xlsx`。
+- **级别列 `catalog_tier`**：`light` / `medium` / `heavy`（轻度/中度/重度）；中度扩名单见 `npm run import:wikidata-major`；跟团热门国（欧+短线）重度见 `npm run import:wikidata-we-heavy`（`src/import/wikidataWeHeavy.ts`），勿提交 `docs/data/*.xlsx`。
 - **本期非目标**：强制登录、SerpApi/Google 图搜、多租户、批量自动审核、异步上传队列。
 
 ## 目录地图
@@ -66,7 +66,7 @@ docs/                      # 设计稿、任务、xlsx 数据源
 | 图库搜索与入库 | `stock/*`、`services/stockImport.ts`、`routes/stock.ts` |
 | lookup 匹配与返回形 | `services/lookup.ts`、`routes/lookup.ts` |
 | 表结构 / 迁移 | `schema.ts`、`scripts/migrate.ts` |
-| 扩名单 / `catalog_tier` | `import/wikidataMajor.ts`、`scripts/import-wikidata-major.ts`、`scripts/import-attractions.ts` |
+| 扩名单 / `catalog_tier` | `import/wikidataMajor.ts`、`import/wikidataWeHeavy.ts`、`scripts/import-wikidata-major.ts`、`scripts/import-wikidata-we-heavy.ts`、`scripts/import-attractions.ts` |
 | 管理台 UI / 快捷键 | `public/app.js`、`public/styles.css`、`.impeccable/surfaces/admin.md` |
 
 ## 开发命令
@@ -77,6 +77,7 @@ npm install
 npm run migrate
 npm run import:attractions   # 默认 docs/data/tour_common_attractions.xlsx（常未入 git）
 npm run import:wikidata-major   # 默认 docs/data/wikidata_major_attractions.xlsx；--dry-run 不写库
+npm run import:wikidata-we-heavy # Wikidata SPARQL 跟团热门国 heavy（欧+美加俄+五斯坦+非洲+海岛+中国+日韩东南亚）；--dry-run / --country=日本 / --limit=N
 npm run dev                  # tsx watch src/server.ts → http://127.0.0.1:1016/
 npm test
 npm run typecheck

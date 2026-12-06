@@ -9,6 +9,7 @@ import {
 } from '../geo/regions.js';
 import { attachImageUrls } from '../oss/urls.js';
 import { normalizeAttractionFields } from '../import/normalizeAttractionFields.js';
+import { prepareDisplayAliases } from './displayAliases.js';
 
 export type AttractionFilter = 'all' | 'pending' | 'confirmed' | 'none';
 
@@ -257,9 +258,21 @@ export async function getAttraction(qid: string, includeRejected = false) {
     { qid },
   );
 
+  const [aliasRows] = await pool.query<RowDataPacket[]>(
+    `SELECT alias, lang, source FROM attraction_aliases
+     WHERE wikidata_qid = :qid
+     ORDER BY id ASC`,
+    { qid },
+  );
+
+  const attraction = attrRows[0];
   return {
-    attraction: attrRows[0],
+    attraction,
     images: images.map((img) => attachImageUrls(img as { file_path: string } & typeof img)),
+    aliases: prepareDisplayAliases(
+      aliasRows as Array<{ alias: string; lang: string | null; source: string }>,
+      { name_zh: attraction.name_zh, name_en: attraction.name_en },
+    ),
   };
 }
 

@@ -12,19 +12,23 @@ const { putObject, deleteObject } = vi.hoisted(() => ({
 vi.mock('../src/oss/client.js', () => ({
   putObject,
   deleteObject,
+  SIGN_EXPIRES_SEC: 7200,
   isOssReadyForWrite: () => true,
   isOssReadyForRead: () => true,
   getOssClient: () => ({}),
+  getOssSignClient: () => ({}),
+  signObjectUrl: (key: string) => `https://example-bucket.test/${key}?signed=1`,
   resetOssClientCache: () => undefined,
 }));
 
 vi.mock('../src/oss/urls.js', () => ({
   publicUrl: (key: string) => `https://example-bucket.test/${key}`,
+  readableUrl: (key: string) => `https://example-bucket.test/${key}?signed=1`,
   previewUrl: (key: string) => `https://example-bucket.test/${key}?x-oss-process=image/resize,w_1280/format,webp`,
   thumbUrl: (key: string) => `https://example-bucket.test/${key}?x-oss-process=image/resize,w_240/format,webp`,
   attachImageUrls: (img: { file_path: string }) => ({
     ...img,
-    url: `https://example-bucket.test/${img.file_path}`,
+    url: `https://example-bucket.test/${img.file_path}?signed=1`,
     preview_url: `https://example-bucket.test/${img.file_path}?preview`,
     thumb_url: `https://example-bucket.test/${img.file_path}?thumb`,
   }),
