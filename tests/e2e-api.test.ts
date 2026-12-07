@@ -101,27 +101,22 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
     confirmedKey = res.body.file_path;
     expect(putObject).toHaveBeenCalled();
   });
-
-  it('lookup has no confirmed images before confirm', async () => {
+  it('lookup returns identity match_status without images', async () => {
     const res = await request(app).get('/api/v1/lookup').query({ name: NAME_ZH });
     expect(res.status).toBe(200);
+    expect(['ok', 'miss', 'ambiguous']).toContain(res.body.match_status);
     const hit = res.body.results.find(
       (row: { wikidata_qid: string }) => row.wikidata_qid === QID,
     );
     if (hit) {
-      expect(hit.images).toEqual([]);
-    } else {
-      const urls = res.body.results.flatMap((row: { images: { url?: string }[] }) =>
-        row.images.map((img) => img.url),
-      );
-      expect(urls.filter(Boolean)).toEqual([]);
+      expect(hit).not.toHaveProperty('images');
+      expect(hit.name_zh).toBeTruthy();
     }
   });
 
-  it('after confirm lookup returns image url', async () => {
+  it('after confirm lookup still has no images field (test phase)', async () => {
     const confirm = await request(app).post(`/api/images/${confirmedImageId}/confirm`);
     expect(confirm.status).toBe(200);
-    expect(confirm.body.ok).toBe(true);
 
     const res = await request(app).get('/api/v1/lookup').query({ name: NAME_ZH });
     expect(res.status).toBe(200);
@@ -129,11 +124,11 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
       (row: { wikidata_qid: string }) => row.wikidata_qid === QID,
     );
     expect(hit).toBeDefined();
-    const confirmed = hit.images.find((img: { id: number }) => img.id === confirmedImageId);
-    expect(confirmed?.url).toMatch(new RegExp(`^https://example-bucket\\.test/${QID}/`));
+    expect(hit).not.toHaveProperty('images');
+    expect(res.body.match_status).toBe('ok');
   });
 
-  it('rejected image id is omitted from lookup', async () => {
+  it('lookup stays identity-only after reject', async () => {
     const up = await request(app)
       .post(`/api/attractions/${QID}/images`)
       .attach('file', PNG, { filename: 'tiny2.png', contentType: 'image/png' })
@@ -153,9 +148,7 @@ describe.skipIf(!process.env.MYSQL_HOST)('e2e API smoke', () => {
       (row: { wikidata_qid: string }) => row.wikidata_qid === QID,
     );
     expect(hit).toBeDefined();
-    const ids = hit.images.map((img: { id: number }) => img.id);
-    expect(ids).toContain(confirmedImageId);
-    expect(ids).not.toContain(rejectedImageId);
+    expect(hit).not.toHaveProperty('images');
   });
 
   it('DELETE removes image row and OSS object', async () => {

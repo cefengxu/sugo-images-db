@@ -48,7 +48,7 @@ npm run dev
 ### OSS 图片存储
 
 - **写入**：上传 / 图库拉取时经内网 `OSS_ENDPOINT` 同步 `put`；`file_path` 存 object key（`{qid}/{uuid}.ext`）；成功后不保留本地主副本
-- **读取**：私有桶用公网 endpoint **签名 URL**（约 2 小时有效）；管理页缩略图/主预览带 `x-oss-process`；lookup 返回原图签名 URL
+- **读取**：私有桶用公网 endpoint **签名 URL**（约 2 小时有效）；管理页缩略图/主预览带 `x-oss-process`。注意：在本测试/阶段，`/api/v1/lookup` 不返回图片 URL（管理台详情与已确认图片的行为不变，仍使用签名 URL）；
 - **删除**：`DELETE /api/images/:id` 删库行并删除 OSS 对象
 - **存量**：配齐 OSS 变量且 health 正常后执行 `npm run migrate:oss`
 
@@ -69,7 +69,7 @@ npm run dev
 | POST | `/api/images/:id/confirm` | 确认图片 |
 | POST | `/api/images/:id/reject` | 拒绝图片 |
 | DELETE | `/api/images/:id` | 硬删除图片（删库行 + OSS 对象） |
-| GET | `/api/v1/lookup?name=` | 按中/英文名匹配景点，**仅返回 `confirmed` 图片**（最多 5 个景点、每景点最多 10 张图）；**本期不支持** `tier` 参数 |
+| GET | `/api/v1/lookup?name=` | 按名称检索景点身份（与管理台 `q=` **同一套**策略：主名 `LIKE` + `alias_norm` 精确；精确优先）。返回 `{ results, match_status }`，`match_status` 为 `ok`（恰 1 条）/ `miss` / `ambiguous`；`results` 最多 5 条，**本期不返回图片**。每次请求追加 JSONL 至 `LOOKUP_LOG_DIR`（默认 `logs/lookup/`，按大小滚动）。**不支持** `tier` |
 
 列表地理筛选：`country` 精确匹配 `country_primary_zh`；仅传 `continent` 时匹配该洲映射国家（`其他` 为未映射或空）。二者与 `q` / `filter` 可叠加。
 
@@ -97,7 +97,7 @@ npm run dev
 - **大小**：单文件最大 **10MB**
 - **必填元数据**（本地上传）：`source_platform`、`author`、`license`、`commercial_ok`
 - **可选**：`source_url`、`attribution_required`、`notes`
-- 新图状态为 **pending**，经 confirm 后才出现在 lookup 中
+ - 新图状态为 **pending**；已 confirm 的图片在管理台详情中可见（并返回签名 URL），但本期 `lookup` 接口为身份优先阶段，仅返回景点身份信息，不包含图片字段
 
 ## 本期非目标
 
