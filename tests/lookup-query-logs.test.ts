@@ -1,0 +1,84 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const { query } = vi.hoisted(() => ({
+  query: vi.fn(),
+}));
+
+vi.mock('../src/db.js', () => ({
+  pool: {
+    query: (...args: unknown[]) => query(...args),
+  },
+}));
+
+describe('buildLookupLogSummary', () => {
+  it('computes rates to 3 decimals; zero total → 0 rates', async () => {
+    const { buildLookupLogSummary } = await import('../src/services/lookupQueryLogs.js');
+    expect(buildLookupLogSummary({ ok: 40, miss: 100, ambiguous: 13 })).toEqual({
+      total: 153,
+      ok: 40,
+      miss: 100,
+      ambiguous: 13,
+      ok_rate: 0.261,
+      miss_rate: 0.654,
+      ambiguous_rate: 0.085,
+    });
+    expect(buildLookupLogSummary({ ok: 0, miss: 0, ambiguous: 0 })).toEqual({
+      total: 0,
+      ok: 0,
+      miss: 0,
+      ambiguous: 0,
+      ok_rate: 0,
+      miss_rate: 0,
+      ambiguous_rate: 0,
+    });
+  });
+});
+
+describe('insertLookupQueryLog', () => {
+  beforeEach(() => {
+    query.mockReset();
+    vi.resetModules();
+  });
+
+  it('inserts without country column value', async () => {
+    query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { insertLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await insertLookupQueryLog({
+      queried_at: new Date('2026-12-07T06:32:19.835Z'),
+      name: 'The Eiffel Tower',
+      name_norm: 'eiffel tower',
+      match_status: 'ok',
+      result_count: 1,
+      qids: ['Q243'],
+      duration_ms: 233,
+      error: null,
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0] as [string, Record<string, unknown>];
+    expect(sql).toMatch(/INSERT INTO lookup_query_logs/i);
+    expect(sql).not.toMatch(/\bcountry\b/i);
+    expect(params.name).toBe('The Eiffel Tower');
+    expect(params.qids).toBe(JSON.stringify(['Q243']));
+    expect(params.error).toBeNull();
+  });
+
+  it('swallows DB errors (best-effort)', async () => {
+    query.mockRejectedValueOnce(new Error('db down'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { insertLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await expect(
+      insertLookupQueryLog({
+        queried_at: new Date('2026-12-07T06:00:00.000Z'),
+        name: 'x',
+        name_norm: 'x',
+        match_status: 'miss',
+        result_count: 0,
+        qids: [],
+        duration_ms: 1,
+        error: null,
+      }),
+    ).resolves.toBeUndefined();
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+});
