@@ -1,13 +1,12 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
-import { config } from '../config.js';
 import {
   buildNameMatchParts,
   classifyMatchStatus,
   LOOKUP_RESULT_CAP,
   type MatchStatus,
 } from './nameSearch.js';
-import { LookupLogWriter, type LookupLogEntry } from './lookupLog.js';
+import { insertLookupQueryLog } from './lookupQueryLogs.js';
 
 export type LookupAttraction = {
   wikidata_qid: string;
@@ -19,11 +18,6 @@ export type LookupResponse = {
   results: LookupAttraction[];
   match_status: MatchStatus;
 };
-
-const defaultWriter = new LookupLogWriter({
-  dir: config.lookupLogDir,
-  maxBytes: config.lookupLogMaxBytes,
-});
 
 export function buildLookupResponse(
   cappedRows: LookupAttraction[],
@@ -39,10 +33,7 @@ export function buildLookupResponse(
   };
 }
 
-export async function lookupByName(
-  name: string,
-  opts?: { logWriter?: LookupLogWriter },
-): Promise<LookupResponse> {
+export async function lookupByName(name: string): Promise<LookupResponse> {
   const started = Date.now();
   const parts = buildNameMatchParts(name);
 
@@ -50,8 +41,6 @@ export async function lookupByName(
   if (!parts.q) {
     return { results: [], match_status: 'miss' };
   }
-
-  const writer = opts?.logWriter ?? defaultWriter;
 
   let response: LookupResponse = { results: [], match_status: 'miss' };
   let result_count = 0;
@@ -92,22 +81,22 @@ export async function lookupByName(
       match_status = classifyMatchStatus(result_count);
     }
 
-    const entry: LookupLogEntry = {
-      ts: new Date().toISOString(),
+    await insertLookupQueryLog({
+      queried_at: new Date(),
       name: parts.q,
       name_norm: parts.qNorm,
       match_status,
       result_count,
       qids,
       duration_ms: Date.now() - started,
-    };
-    await writer.append(entry);
+      error: null,
+    });
 
     return response;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const errorEntry: LookupLogEntry & { error: string } = {
-      ts: new Date().toISOString(),
+    await insertLookupQueryLog({
+      queried_at: new Date(),
       name: parts.q,
       name_norm: parts.qNorm,
       match_status: 'miss',
@@ -115,8 +104,7 @@ export async function lookupByName(
       qids: [],
       duration_ms: Date.now() - started,
       error: message.slice(0, 500),
-    };
-    await writer.append(errorEntry);
+    });
     throw err;
   }
 }

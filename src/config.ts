@@ -52,8 +52,6 @@ export const config = {
     searchPexelsPerPage: clampPerPage('SEARCH_PEXELS_PER_PAGE', 5, 80),
     searchUnsplashPerPage: clampPerPage('SEARCH_UNSPLASH_PER_PAGE', 5, 30),
   },
-  lookupLogDir: process.env.LOOKUP_LOG_DIR || 'logs/lookup',
-  lookupLogMaxBytes: num(process.env.LOOKUP_LOG_MAX_BYTES, 10 * 1024 * 1024),
 };
 
 export function isOssConfigured(): boolean {

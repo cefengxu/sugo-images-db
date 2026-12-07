@@ -82,3 +82,39 @@ describe('insertLookupQueryLog', () => {
     errSpy.mockRestore();
   });
 });
+
+describe('lookupByName persists to DB', () => {
+  beforeEach(() => {
+    query.mockReset();
+    vi.resetModules();
+  });
+
+  it('inserts a miss row after empty search', async () => {
+    query
+      .mockResolvedValueOnce([[{ total: 0 }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { lookupByName } = await import('../src/services/lookup.js');
+    const out = await lookupByName('Unknown Place XYZ');
+    expect(out.match_status).toBe('miss');
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO lookup_query_logs'))).toBe(
+      true,
+    );
+  });
+
+  it('still returns result when insert fails', async () => {
+    query
+      .mockResolvedValueOnce([[{ total: 0 }]])
+      .mockRejectedValueOnce(new Error('insert boom'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { lookupByName } = await import('../src/services/lookup.js');
+    const out = await lookupByName('Unknown Place XYZ');
+    expect(out.match_status).toBe('miss');
+    errSpy.mockRestore();
+  });
+
+  it('does not insert for blank name', async () => {
+    const { lookupByName } = await import('../src/services/lookup.js');
+    await lookupByName('   ');
+    expect(query).not.toHaveBeenCalled();
+  });
+});
