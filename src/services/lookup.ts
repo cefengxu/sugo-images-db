@@ -1,66 +1,123 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
-import { readableUrl } from '../oss/urls.js';
+import { config } from '../config.js';
+import {
+  buildNameMatchParts,
+  classifyMatchStatus,
+  LOOKUP_RESULT_CAP,
+  type MatchStatus,
+} from './nameSearch.js';
+import { LookupLogWriter, type LookupLogEntry } from './lookupLog.js';
 
-export type AttractionNameRow = {
+export type LookupAttraction = {
   wikidata_qid: string;
   name_zh: string | null;
   name_en: string | null;
 };
 
-export function rankAttractionMatches(rows: AttractionNameRow[], name: string): AttractionNameRow[] {
-  const q = name.trim();
-  if (!q) return [];
-  const exactZh = rows.filter((r) => r.name_zh === q);
-  const exactEn = rows.filter((r) => r.name_en === q && !exactZh.some((e) => e.wikidata_qid === r.wikidata_qid));
-  const used = new Set([...exactZh, ...exactEn].map((r) => r.wikidata_qid));
-  const fuzzy = rows.filter((r) => {
-    if (used.has(r.wikidata_qid)) return false;
-    return Boolean(
-      (r.name_zh && r.name_zh.includes(q)) ||
-        (r.name_en && r.name_en.toLowerCase().includes(q.toLowerCase())),
-    );
-  });
-  return [...exactZh, ...exactEn, ...fuzzy].slice(0, 5);
+export type LookupResponse = {
+  results: LookupAttraction[];
+  match_status: MatchStatus;
+};
+
+const defaultWriter = new LookupLogWriter({
+  dir: config.lookupLogDir,
+  maxBytes: config.lookupLogMaxBytes,
+});
+
+export function buildLookupResponse(
+  cappedRows: LookupAttraction[],
+  preCapCount: number,
+): LookupResponse {
+  return {
+    results: cappedRows.map((r) => ({
+      wikidata_qid: r.wikidata_qid,
+      name_zh: r.name_zh,
+      name_en: r.name_en,
+    })),
+    match_status: classifyMatchStatus(preCapCount),
+  };
 }
 
-export async function lookupByName(name: string) {
-  const q = name.trim();
-  if (!q) return { results: [] as unknown[] };
+export async function lookupByName(
+  name: string,
+  opts?: { logWriter?: LookupLogWriter },
+): Promise<LookupResponse> {
+  const started = Date.now();
+  const parts = buildNameMatchParts(name);
 
-  const [candidates] = await pool.query<RowDataPacket[]>(
-    `SELECT wikidata_qid, name_zh, name_en FROM attractions
-     WHERE name_zh = :q OR name_en = :q OR name_zh LIKE :like OR name_en LIKE :like
-     LIMIT 50`,
-    { q, like: `%${q}%` },
-  );
-
-  const ranked = rankAttractionMatches(candidates as AttractionNameRow[], q);
-  const results = [];
-
-  for (const a of ranked) {
-    const [images] = await pool.query<RowDataPacket[]>(
-      `SELECT id, file_path, license, author, attribution_required, commercial_ok
-       FROM attraction_images
-       WHERE wikidata_qid = :qid AND status = 'confirmed'
-       ORDER BY id ASC
-       LIMIT 10`,
-      { qid: a.wikidata_qid },
-    );
-    results.push({
-      wikidata_qid: a.wikidata_qid,
-      name_zh: a.name_zh,
-      name_en: a.name_en,
-      images: images.map((img) => ({
-        id: img.id,
-        url: readableUrl(String(img.file_path)),
-        license: img.license,
-        author: img.author,
-        attribution_required: Boolean(img.attribution_required),
-        commercial_ok: Boolean(img.commercial_ok),
-      })),
-    });
+  // Blank query: no DB work, no logging
+  if (!parts.q) {
+    return { results: [], match_status: 'miss' };
   }
 
-  return { results };
+  const writer = opts?.logWriter ?? defaultWriter;
+
+  let response: LookupResponse = { results: [], match_status: 'miss' };
+  let result_count = 0;
+  let qids: string[] = [];
+  let match_status: MatchStatus = 'miss';
+
+  const paramsWithLimit = { ...parts.params, limit: LOOKUP_RESULT_CAP };
+
+  try {
+    // Pre-cap total row count for match_status classification
+    const [countRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM attractions a WHERE ${parts.whereSql}`,
+      parts.params,
+    );
+    result_count = Number(countRows[0]?.total) || 0;
+
+    if (result_count > 0) {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT a.wikidata_qid, a.name_zh, a.name_en
+         FROM attractions a
+         WHERE ${parts.whereSql}
+         ${parts.orderBySql}
+         LIMIT :limit`,
+        paramsWithLimit,
+      );
+
+      const capped: LookupAttraction[] = (rows as RowDataPacket[]).map((r) => ({
+        wikidata_qid: String((r as any).wikidata_qid),
+        name_zh: (r as any).name_zh ?? null,
+        name_en: (r as any).name_en ?? null,
+      }));
+
+      response = buildLookupResponse(capped, result_count);
+      match_status = response.match_status;
+      qids = response.results.map((r) => r.wikidata_qid);
+    } else {
+      // still log miss with 0 results
+      match_status = classifyMatchStatus(result_count);
+    }
+
+    const entry: LookupLogEntry = {
+      ts: new Date().toISOString(),
+      name: parts.q,
+      name_norm: parts.qNorm,
+      match_status,
+      result_count,
+      qids,
+      duration_ms: Date.now() - started,
+    };
+    await writer.append(entry);
+
+    return response;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const errorEntry: LookupLogEntry & { error: string } = {
+      ts: new Date().toISOString(),
+      name: parts.q,
+      name_norm: parts.qNorm,
+      match_status: 'miss',
+      result_count: 0,
+      qids: [],
+      duration_ms: Date.now() - started,
+      error: message.slice(0, 500),
+    };
+    await writer.append(errorEntry);
+    throw err;
+  }
 }
+
