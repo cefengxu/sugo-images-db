@@ -61,4 +61,20 @@ CREATE TABLE IF NOT EXISTS attraction_aliases (
   CONSTRAINT fk_aliases_attraction FOREIGN KEY (wikidata_qid)
     REFERENCES attractions(wikidata_qid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS lookup_query_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  queried_at DATETIME(3) NOT NULL,
+  name VARCHAR(512) NOT NULL,
+  name_norm VARCHAR(512) NOT NULL,
+  match_status ENUM('ok','miss','ambiguous') NOT NULL,
+  result_count INT UNSIGNED NOT NULL,
+  qids JSON NOT NULL,
+  duration_ms INT UNSIGNED NOT NULL,
+  error VARCHAR(512) NULL,
+  country VARCHAR(128) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_lookup_logs_queried_at (queried_at),
+  KEY idx_lookup_logs_match_status (match_status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `;

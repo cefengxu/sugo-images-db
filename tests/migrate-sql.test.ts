@@ -22,4 +22,13 @@ describe('SCHEMA_SQL', () => {
     expect(SCHEMA_SQL).toMatch(/KEY idx_aliases_norm \(alias_norm\(191\)\)/);
     expect(SCHEMA_SQL).toMatch(/KEY idx_aliases_qid \(wikidata_qid\)/);
   });
+
+  it('creates lookup_query_logs', () => {
+    expect(SCHEMA_SQL).toMatch(/CREATE TABLE IF NOT EXISTS lookup_query_logs/i);
+    expect(SCHEMA_SQL).toMatch(/queried_at DATETIME\(3\) NOT NULL/);
+    expect(SCHEMA_SQL).toMatch(/match_status ENUM\('ok','miss','ambiguous'\) NOT NULL/);
+    expect(SCHEMA_SQL).toMatch(/\bcountry VARCHAR\(128\) NULL/);
+    expect(SCHEMA_SQL).toMatch(/idx_lookup_logs_queried_at/);
+    expect(SCHEMA_SQL).toMatch(/idx_lookup_logs_match_status/);
+  });
 });
