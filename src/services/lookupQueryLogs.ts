@@ -1,3 +1,4 @@
+import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import type { MatchStatus } from './nameSearch.js';
 
@@ -35,6 +36,17 @@ export type LookupQueryLogRow = {
   country: string | null;
 };
 
+export type LookupQueryLogListResult = {
+  summary: LookupLogSummary;
+  page: number;
+  pageSize: number;
+  total: number;
+  items: LookupQueryLogRow[];
+};
+
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 200;
+
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
@@ -62,6 +74,42 @@ export function buildLookupLogSummary(counts: {
   };
 }
 
+function parseQids(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw === 'string') {
+    try {
+      const value = JSON.parse(raw);
+      return Array.isArray(value) ? value.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function toIso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  const s = String(value ?? '');
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s : d.toISOString();
+}
+
+function buildCountsFromStatusRows(rows: RowDataPacket[]): {
+  ok: number;
+  miss: number;
+  ambiguous: number;
+} {
+  const counts = { ok: 0, miss: 0, ambiguous: 0 };
+  for (const row of rows) {
+    const status = String((row as any).match_status) as MatchStatus;
+    const count = Number((row as any).cnt) || 0;
+    if (status === 'ok' || status === 'miss' || status === 'ambiguous') {
+      counts[status] = count;
+    }
+  }
+  return counts;
+}
+
 export async function insertLookupQueryLog(entry: LookupQueryLogInput): Promise<void> {
   try {
     await pool.query(
@@ -84,4 +132,44 @@ export async function insertLookupQueryLog(entry: LookupQueryLogInput): Promise<
     // eslint-disable-next-line no-console
     console.error('[lookup-query-logs] insert failed', err);
   }
+}
+
+export async function listLookupQueryLogs(opts?: {
+  page?: number;
+  pageSize?: number;
+}): Promise<LookupQueryLogListResult> {
+  const page = Math.max(1, Number(opts?.page) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(opts?.pageSize) || DEFAULT_PAGE_SIZE));
+  const offset = (page - 1) * pageSize;
+
+  const [statusRows] = await pool.query<RowDataPacket[]>(
+    `SELECT match_status, COUNT(*) AS cnt
+     FROM lookup_query_logs
+     GROUP BY match_status`,
+  );
+  const summary = buildLookupLogSummary(buildCountsFromStatusRows(statusRows));
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, queried_at, name, name_norm, match_status, result_count, qids,
+            duration_ms, error, country
+     FROM lookup_query_logs
+     ORDER BY queried_at DESC, id DESC
+     LIMIT :limit OFFSET :offset`,
+    { limit: pageSize, offset },
+  );
+
+  const items: LookupQueryLogRow[] = (rows as RowDataPacket[]).map((row) => ({
+    id: Number((row as any).id),
+    queried_at: toIso((row as any).queried_at),
+    name: String((row as any).name),
+    name_norm: String((row as any).name_norm),
+    match_status: (row as any).match_status as MatchStatus,
+    result_count: Number((row as any).result_count) || 0,
+    qids: parseQids((row as any).qids),
+    duration_ms: Number((row as any).duration_ms) || 0,
+    error: (row as any).error == null ? null : String((row as any).error),
+    country: (row as any).country == null ? null : String((row as any).country),
+  }));
+
+  return { summary, page, pageSize, total: summary.total, items };
 }

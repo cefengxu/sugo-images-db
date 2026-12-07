@@ -118,3 +118,50 @@ describe('lookupByName persists to DB', () => {
     expect(query).not.toHaveBeenCalled();
   });
 });
+
+describe('listLookupQueryLogs', () => {
+  beforeEach(() => {
+    query.mockReset();
+    vi.resetModules();
+  });
+
+  it('returns summary + page items; clamps pageSize', async () => {
+    query
+      .mockResolvedValueOnce([
+        [
+          { match_status: 'ok', cnt: 2 },
+          { match_status: 'miss', cnt: 1 },
+        ],
+      ])
+      .mockResolvedValueOnce([
+        [
+          {
+            id: 2,
+            queried_at: new Date('2026-12-07T07:00:00.000Z'),
+            name: 'B',
+            name_norm: 'b',
+            match_status: 'ok',
+            result_count: 1,
+            qids: ['Q2'],
+            duration_ms: 10,
+            error: null,
+            country: null,
+          },
+        ],
+      ]);
+    const { listLookupQueryLogs } = await import('../src/services/lookupQueryLogs.js');
+    const out = await listLookupQueryLogs({ page: 1, pageSize: 999 });
+    expect(out.pageSize).toBe(200);
+    expect(out.page).toBe(1);
+    expect(out.total).toBe(3);
+    expect(out.summary.ok).toBe(2);
+    expect(out.summary.miss).toBe(1);
+    expect(out.summary.ok_rate).toBe(0.667);
+    expect(out.items).toHaveLength(1);
+    expect(out.items[0].queried_at).toBe('2026-12-07T07:00:00.000Z');
+    expect(out.items[0].qids).toEqual(['Q2']);
+    const [, listParams] = query.mock.calls[1] as [string, Record<string, unknown>];
+    expect(listParams.limit).toBe(200);
+    expect(listParams.offset).toBe(0);
+  });
+});
