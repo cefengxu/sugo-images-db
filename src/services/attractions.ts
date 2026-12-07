@@ -1,7 +1,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import { AppError } from '../errors.js';
-import { normalizeAttractionQuery } from '../normalize/queryNorm.js';
+import { buildNameMatchParts } from './nameSearch.js';
 import {
   allMappedCountries,
   countriesInContinent,
@@ -83,8 +83,9 @@ function buildListParts(input: {
   const page = Math.max(1, input.page || 1);
   const pageSize = Math.min(100, Math.max(1, input.pageSize || 50));
   const filter = input.filter || 'all';
-  const q = (input.q || '').trim();
-  const qNorm = q ? normalizeAttractionQuery(q) : '';
+  const nameMatch = buildNameMatchParts(input.q || '');
+  const q = nameMatch.q;
+  const qNorm = nameMatch.qNorm;
 
   const where: string[] = [];
   const params: NamedParams = {
@@ -93,23 +94,10 @@ function buildListParts(input: {
   };
   const countParams: NamedParams = {};
 
-  if (q) {
-    // Alias-aware search: the normalized query exact-matches
-    // attraction_aliases.alias_norm (indexed), so LLM-style names such as
-    // "The Eiffel Tower" or "Great Wall of China" find their attraction.
-    // The LIKE fallback stays so partial input ("Eiff") still works.
-    if (qNorm) {
-      where.push(
-        '(a.name_zh LIKE :qLike OR a.name_en LIKE :qLike ' +
-          'OR a.wikidata_qid IN (SELECT wikidata_qid FROM attraction_aliases WHERE alias_norm = :qNorm))',
-      );
-      params.qNorm = qNorm;
-      countParams.qNorm = qNorm;
-    } else {
-      where.push('(a.name_zh LIKE :qLike OR a.name_en LIKE :qLike)');
-    }
-    params.qLike = `%${q}%`;
-    countParams.qLike = `%${q}%`;
+  if (nameMatch.whereSql) {
+    where.push(nameMatch.whereSql);
+    Object.assign(params, nameMatch.params);
+    Object.assign(countParams, nameMatch.params);
   }
 
   applyGeoWhere(where, params, countParams, input);
@@ -135,7 +123,7 @@ function buildListParts(input: {
     ${having}
   `;
 
-  return { page, pageSize, params, countParams, selectBody, q, qNorm };
+  return { page, pageSize, params, countParams, selectBody, q, qNorm, orderBySql: nameMatch.orderBySql };
 }
 
 export function buildAttractionListQuery(input: {
@@ -147,15 +135,7 @@ export function buildAttractionListQuery(input: {
   country?: string;
   tier?: CatalogTier;
 }) {
-  const { page, pageSize, params, selectBody, q, qNorm } = buildListParts(input);
-
-  // Exact matches first (primary name equality or alias_norm equality),
-  // then the existing tour_score order. Without a usable normalized query
-  // the order is unchanged.
-  const orderBy = qNorm
-    ? `ORDER BY (a.name_zh = :qExact OR a.name_en = :qExact OR EXISTS (SELECT 1 FROM attraction_aliases al WHERE al.wikidata_qid = a.wikidata_qid AND al.alias_norm = :qNorm)) DESC, a.tour_score DESC, a.wikidata_qid ASC`
-    : `ORDER BY a.tour_score DESC, a.wikidata_qid ASC`;
-  if (qNorm) params.qExact = q || '';
+  const { page, pageSize, params, selectBody, orderBySql } = buildListParts(input);
 
   const sql = `
     SELECT a.wikidata_qid, a.name_zh, a.name_en, a.countries_zh, a.type_zh,
@@ -163,7 +143,7 @@ export function buildAttractionListQuery(input: {
            COALESCE(SUM(i.status = 'confirmed'), 0) AS confirmed_count,
            COALESCE(SUM(i.status = 'pending'), 0) AS pending_count
     ${selectBody}
-    ${orderBy}
+    ${orderBySql}
     LIMIT :limit OFFSET :offset
   `;
 
