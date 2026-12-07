@@ -41,6 +41,7 @@ npm run dev
 | `npm run backfill:country` | 按 `countries_zh` 回填 `country_primary_zh`（migrate 后或存量数据） |
 | `npm run import:wikidata-major` | 从 Wikidata 扩名单 xlsx **仅插入**中度景点（见上文过滤与 `--dry-run`） |
 | `npm run import:wikidata-we-heavy` | Wikidata SPARQL 跟团热门国（欧+美加俄+五斯坦+非洲+海岛+中国+日韩东南亚）**仅插入**重度景点（`--dry-run` / `--country=` / `--limit=`） |
+| `npm run import:lookup-logs` | 从 `logs/lookup/*.jsonl` 导入 lookup 查询日志到 `lookup_query_logs`；`--dry-run` 仅预演；重复运行会重复插入 |
 | `npm run migrate:oss` | 将本地 `uploads/` 存量图上传到 OSS 并删除本地副本 |
 
 导入与回填会写入 `country_primary_zh`（取 `countries_zh` 中 `|` 分隔的第一段），供大洲/国家筛选索引。
@@ -69,7 +70,10 @@ npm run dev
 | POST | `/api/images/:id/confirm` | 确认图片 |
 | POST | `/api/images/:id/reject` | 拒绝图片 |
 | DELETE | `/api/images/:id` | 硬删除图片（删库行 + OSS 对象） |
-| GET | `/api/v1/lookup?name=` | 按名称检索景点身份（与管理台 `q=` **同一套**策略：主名 `LIKE` + `alias_norm` 精确；精确优先）。返回 `{ results, match_status }`，`match_status` 为 `ok`（恰 1 条）/ `miss` / `ambiguous`；`results` 最多 5 条，**本期不返回图片**。每次请求追加 JSONL 至 `LOOKUP_LOG_DIR`（默认 `logs/lookup/`，按大小滚动）。**不支持** `tier` |
+| GET | `/api/v1/lookup?name=` | 按名称检索景点身份（与管理台 `q=` **同一套**策略：主名 `LIKE` + `alias_norm` 精确；精确优先）。返回 `{ results, match_status }`，`match_status` 为 `ok`（恰 1 条）/ `miss` / `ambiguous`；`results` 最多 5 条，**本期不返回图片**。每次非空查询写入表 `lookup_query_logs`（best-effort；含可空 `country` 供后续回填，lookup **不**接收该参数）。**不支持** `tier` |
+| GET | `/api/lookup-logs?page=&pageSize=` | lookup 查询日志分页；含全表 `summary`（`ok` / `miss` / `ambiguous` 计数与 3 位小数占比） |
+
+查询日志查看器：`http://127.0.0.1:1016/lookup-logs.html`
 
 列表地理筛选：`country` 精确匹配 `country_primary_zh`；仅传 `continent` 时匹配该洲映射国家（`其他` 为未映射或空）。二者与 `q` / `filter` 可叠加。
 
