@@ -153,7 +153,8 @@ export function parseLookupLogJsonlLine(line: string): LookupQueryLogInput | nul
   const result_count = Number(obj.result_count);
   const duration_ms = Number(obj.duration_ms);
   if (!Number.isFinite(result_count) || !Number.isFinite(duration_ms)) return null;
-  const qids = Array.isArray(obj.qids) ? obj.qids.map(String) : [];
+  if (!Array.isArray(obj.qids)) return null;
+  const qids = obj.qids.map(String);
   const error = obj.error == null || obj.error === '' ? null : String(obj.error).slice(0, 500);
   return {
     queried_at: ts,
@@ -171,8 +172,13 @@ export async function listLookupQueryLogs(opts?: {
   page?: number;
   pageSize?: number;
 }): Promise<LookupQueryLogListResult> {
-  const page = Math.max(1, Number(opts?.page) || 1);
-  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(opts?.pageSize) || DEFAULT_PAGE_SIZE));
+  const rawPage = Number(opts?.page);
+  const rawSize = Number(opts?.pageSize);
+  const page = Math.max(1, Number.isFinite(rawPage) ? Math.floor(rawPage) : 1);
+  const pageSize = Math.min(
+    MAX_PAGE_SIZE,
+    Math.max(1, Number.isFinite(rawSize) ? Math.floor(rawSize) : DEFAULT_PAGE_SIZE),
+  );
   const offset = (page - 1) * pageSize;
 
   const [statusRows] = await pool.query<RowDataPacket[]>(

@@ -164,6 +164,19 @@ describe('listLookupQueryLogs', () => {
     expect(listParams.limit).toBe(200);
     expect(listParams.offset).toBe(0);
   });
+
+  it('falls back to defaults for non-finite pagination values', async () => {
+    query
+      .mockResolvedValueOnce([[{ match_status: 'ok', cnt: 1 }]])
+      .mockResolvedValueOnce([[]]);
+    const { listLookupQueryLogs } = await import('../src/services/lookupQueryLogs.js');
+    const out = await listLookupQueryLogs({ page: Number.POSITIVE_INFINITY, pageSize: Number.NaN });
+    expect(out.page).toBe(1);
+    expect(out.pageSize).toBe(50);
+    const [, listParams] = query.mock.calls[1] as [string, Record<string, unknown>];
+    expect(listParams.limit).toBe(50);
+    expect(listParams.offset).toBe(0);
+  });
 });
 
 describe('parseLookupLogJsonlLine', () => {
@@ -196,5 +209,17 @@ describe('parseLookupLogJsonlLine', () => {
     const { parseLookupLogJsonlLine } = await import('../src/services/lookupQueryLogs.js');
     expect(parseLookupLogJsonlLine('{')).toBeNull();
     expect(parseLookupLogJsonlLine(JSON.stringify({ name: 'x' }))).toBeNull();
+    expect(
+      parseLookupLogJsonlLine(
+        JSON.stringify({
+          ts: '2026-12-07T06:32:19.835Z',
+          name: 'The Eiffel Tower',
+          name_norm: 'eiffel tower',
+          match_status: 'ok',
+          result_count: 1,
+          duration_ms: 233,
+        }),
+      ),
+    ).toBeNull();
   });
 });
