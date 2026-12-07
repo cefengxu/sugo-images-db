@@ -43,8 +43,10 @@ export class LookupLogWriter {
       await fs.mkdir(this.dir, { recursive: true });
       const filePath = await this.resolveFilePath(bytes);
       await fs.appendFile(filePath, line, 'utf8');
-    } catch {
-      // best-effort: swallow any errors
+    } catch (err) {
+      // best-effort: log and swallow any errors
+      // eslint-disable-next-line no-console
+      console.error('[lookup-log] write failed', err);
     }
   }
 
