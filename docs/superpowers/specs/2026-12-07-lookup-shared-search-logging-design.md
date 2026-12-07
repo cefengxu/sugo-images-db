@@ -120,7 +120,7 @@ Rules:
 ### Local logging
 
 **Directory:** default `logs/lookup/` (override with `LOOKUP_LOG_DIR`).  
-**Filename:** `lookup-YYYYMMDD-NNN.jsonl` (UTC or local server date—pick one and document in README; prefer **UTC** date in the filename for consistency across hosts).  
+**Filename:** `lookup-YYYYMMDD-NNN.jsonl` where `YYYYMMDD` is the **UTC** calendar date.  
 **Rotation:** when the active file size would exceed `LOOKUP_LOG_MAX_BYTES` (default **10 MiB**), open the next `NNN` for that date.  
 **Format:** JSON Lines, one object per successful-entry lookup attempt (including DB errors after the handler started, if logged).
 
