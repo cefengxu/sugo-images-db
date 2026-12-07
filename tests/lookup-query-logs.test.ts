@@ -165,3 +165,36 @@ describe('listLookupQueryLogs', () => {
     expect(listParams.offset).toBe(0);
   });
 });
+
+describe('parseLookupLogJsonlLine', () => {
+  it('maps a valid line; country always null via null error and mapped fields', async () => {
+    const { parseLookupLogJsonlLine } = await import('../src/services/lookupQueryLogs.js');
+    const row = parseLookupLogJsonlLine(
+      JSON.stringify({
+        ts: '2026-12-07T06:32:19.835Z',
+        name: 'The Eiffel Tower',
+        name_norm: 'eiffel tower',
+        match_status: 'ok',
+        result_count: 1,
+        qids: ['Q243'],
+        duration_ms: 233,
+      }),
+    );
+    expect(row).toMatchObject({
+      name: 'The Eiffel Tower',
+      name_norm: 'eiffel tower',
+      match_status: 'ok',
+      result_count: 1,
+      qids: ['Q243'],
+      duration_ms: 233,
+      error: null,
+    });
+    expect(row?.queried_at.toISOString()).toBe('2026-12-07T06:32:19.835Z');
+  });
+
+  it('returns null for malformed / incomplete lines', async () => {
+    const { parseLookupLogJsonlLine } = await import('../src/services/lookupQueryLogs.js');
+    expect(parseLookupLogJsonlLine('{')).toBeNull();
+    expect(parseLookupLogJsonlLine(JSON.stringify({ name: 'x' }))).toBeNull();
+  });
+});

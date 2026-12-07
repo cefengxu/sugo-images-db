@@ -134,6 +134,39 @@ export async function insertLookupQueryLog(entry: LookupQueryLogInput): Promise<
   }
 }
 
+export function parseLookupLogJsonlLine(line: string): LookupQueryLogInput | null {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  let obj: Record<string, unknown>;
+  try {
+    obj = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const name = typeof obj.name === 'string' ? obj.name : null;
+  const name_norm = typeof obj.name_norm === 'string' ? obj.name_norm : null;
+  const match_status = obj.match_status;
+  if (!name || !name_norm) return null;
+  if (match_status !== 'ok' && match_status !== 'miss' && match_status !== 'ambiguous') return null;
+  const ts = typeof obj.ts === 'string' ? new Date(obj.ts) : null;
+  if (!ts || Number.isNaN(ts.getTime())) return null;
+  const result_count = Number(obj.result_count);
+  const duration_ms = Number(obj.duration_ms);
+  if (!Number.isFinite(result_count) || !Number.isFinite(duration_ms)) return null;
+  const qids = Array.isArray(obj.qids) ? obj.qids.map(String) : [];
+  const error = obj.error == null || obj.error === '' ? null : String(obj.error).slice(0, 500);
+  return {
+    queried_at: ts,
+    name,
+    name_norm,
+    match_status,
+    result_count,
+    qids,
+    duration_ms,
+    error,
+  };
+}
+
 export async function listLookupQueryLogs(opts?: {
   page?: number;
   pageSize?: number;
