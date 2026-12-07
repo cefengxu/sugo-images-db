@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lookup 查询日志</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <style>
+      html {
+        background: #f6f7f8;
+      }
+
+      body {
+        overflow: auto;
+        height: auto;
+        min-height: 100%;
+        background: #f6f7f8;
+      }
+
+      .logs {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+
+      .logs__summary {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+
+      .logs__table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      .logs__table th,
+      .logs__table td {
+        border-bottom: 1px solid var(--rule);
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: top;
+        font-weight: 500;
+      }
+
+      .logs__pager {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-top: 16px;
+      }
+
+      .mono {
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="logs">
+      <h1>Lookup 查询日志</h1>
+      <div id="summary" class="logs__summary" aria-live="polite">加载中…</div>
+      <table class="logs__table">
+        <thead>
+          <tr>
+            <th>queried_at</th>
+            <th>name</th>
+            <th>name_norm</th>
+            <th>match_status</th>
+            <th>result_count</th>
+            <th>qids</th>
+            <th>duration_ms</th>
+            <th>error</th>
+            <th>country</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="pager" class="logs__pager"></div>
+    </main>
+    <script src="/lookup-logs.js" type="module"></script>
+  </body>
+</html>
