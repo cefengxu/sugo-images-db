@@ -72,6 +72,7 @@ npm run dev
 | DELETE | `/api/images/:id` | 硬删除图片（删库行 + OSS 对象） |
 | GET | `/api/v1/lookup?name=` | 按名称检索景点身份（与管理台 `q=` **同一套**策略：主名 `LIKE` + `alias_norm` 精确；精确优先）。返回 `{ results, match_status }`，`match_status` 为 `ok`（恰 1 条）/ `miss` / `ambiguous`；`results` 最多 5 条，**本期不返回图片**。每次非空查询写入表 `lookup_query_logs`（best-effort；含可空 `country` 供后续回填，lookup **不**接收该参数）。**不支持** `tier` |
 | GET | `/api/lookup-logs?page=&pageSize=` | lookup 查询日志分页；含全表 `summary`（`ok` / `miss` / `ambiguous` 计数与 3 位小数占比） |
+| DELETE | `/api/lookup-logs/:id` | 硬删除一条查询日志；不存在则 404 |
 
 查询日志查看器：`http://127.0.0.1:1016/lookup-logs.html`
 

@@ -1,5 +1,6 @@
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
+import { AppError } from '../errors.js';
 import type { MatchStatus } from './nameSearch.js';
 
 export type LookupQueryLogInput = {
@@ -211,4 +212,17 @@ export async function listLookupQueryLogs(opts?: {
   }));
 
   return { summary, page, pageSize, total: summary.total, items };
+}
+
+export async function deleteLookupQueryLog(id: number): Promise<void> {
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new AppError(400, 'VALIDATION', 'invalid id');
+  }
+  const [result] = await pool.query<ResultSetHeader>(
+    `DELETE FROM lookup_query_logs WHERE id = :id`,
+    { id },
+  );
+  if (!result.affectedRows) {
+    throw new AppError(404, 'NOT_FOUND', 'lookup log not found');
+  }
 }

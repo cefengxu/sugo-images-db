@@ -179,6 +179,41 @@ describe('listLookupQueryLogs', () => {
   });
 });
 
+describe('deleteLookupQueryLog', () => {
+  beforeEach(() => {
+    query.mockReset();
+    vi.resetModules();
+  });
+
+  it('deletes by id', async () => {
+    query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { deleteLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await deleteLookupQueryLog(42);
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0] as [string, Record<string, unknown>];
+    expect(sql).toMatch(/DELETE FROM lookup_query_logs/i);
+    expect(params.id).toBe(42);
+  });
+
+  it('throws NOT_FOUND when no row deleted', async () => {
+    query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+    const { deleteLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await expect(deleteLookupQueryLog(99)).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('throws VALIDATION for invalid id', async () => {
+    const { deleteLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await expect(deleteLookupQueryLog(0)).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION',
+    });
+    expect(query).not.toHaveBeenCalled();
+  });
+});
+
 describe('parseLookupLogJsonlLine', () => {
   it('maps a valid line; country always null via null error and mapped fields', async () => {
     const { parseLookupLogJsonlLine } = await import('../src/services/lookupQueryLogs.js');

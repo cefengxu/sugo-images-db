@@ -12,78 +12,327 @@
     />
     <link rel="stylesheet" href="/styles.css" />
     <style>
-      html {
-        background: #f6f7f8;
-      }
-
+      /* Operate surface: full viewport, inherit paper/crimson from styles.css */
+      html,
       body {
-        overflow: auto;
-        height: auto;
-        min-height: 100%;
-        background: #f6f7f8;
+        height: 100%;
+        overflow: hidden;
       }
 
-      .logs {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 16px;
+      .logs-app {
+        display: grid;
+        grid-template-rows: var(--chrome-h) auto 1fr auto;
+        height: 100dvh;
+        width: 100%;
+        min-height: 0;
       }
 
-      .logs__summary {
+      .logs-app .chrome__title {
+        letter-spacing: 0.04em;
+      }
+
+      .logs-app .chrome__link {
+        margin: 0;
+        margin-left: auto;
+        flex: 0 0 auto;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-decoration: none;
+        color: var(--crimson-deep);
+        white-space: nowrap;
+      }
+
+      .logs-app .chrome__link:hover {
+        color: var(--crimson);
+      }
+
+      .logs-summary {
         display: flex;
         flex-wrap: wrap;
-        gap: 12px;
-        margin-bottom: 16px;
+        align-items: center;
+        gap: 2px 14px;
+        min-height: 28px;
+        padding: 4px 10px;
+        border-bottom: 1px solid var(--rule);
+        background: var(--sheet);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
       }
 
-      .logs__table {
+      .logs-summary__item {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .logs-summary__label {
+        color: var(--ink-soft);
+        font-weight: 600;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .logs-summary__value {
+        color: var(--ink);
+      }
+
+      .logs-summary__rate {
+        color: var(--ink-soft);
+        font-weight: 600;
+        font-size: 0.72rem;
+      }
+
+      .logs-summary__item--ok .logs-summary__value {
+        color: #2f5d2f;
+      }
+
+      .logs-summary__item--miss .logs-summary__value {
+        color: var(--crimson-deep);
+      }
+
+      .logs-summary__item--amb .logs-summary__value {
+        color: #6b4e16;
+      }
+
+      .logs-scroll {
+        min-height: 0;
+        overflow: auto;
+        background: var(--paper);
+      }
+
+      .logs-scroll::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+
+      .logs-scroll::-webkit-scrollbar-thumb {
+        background: rgba(17, 17, 17, 0.28);
+      }
+
+      .logs-scroll::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .logs-table {
         width: 100%;
         border-collapse: collapse;
+        table-layout: fixed;
       }
 
-      .logs__table th,
-      .logs__table td {
+      .logs-table th,
+      .logs-table td {
+        padding: 3px 8px;
         border-bottom: 1px solid var(--rule);
-        padding: 6px 8px;
         text-align: left;
-        vertical-align: top;
+        vertical-align: middle;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .logs-table th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--paper-deep);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+      }
+
+      .logs-table tbody tr:hover td {
+        background: rgba(255, 255, 255, 0.55);
+      }
+
+      .logs-table .col-time {
+        width: 6.1rem;
+        padding-inline: 6px;
+      }
+
+      .logs-table .col-name {
+        width: 14%;
+      }
+
+      .logs-table .col-norm {
+        width: 11%;
+      }
+
+      .logs-table .col-status {
+        width: 4.6rem;
+      }
+
+      .logs-table .col-count {
+        width: 2.8rem;
+      }
+
+      .logs-table .col-qids {
+        width: 24%;
+      }
+
+      .logs-table td.col-qids {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: unset;
+        word-break: break-word;
+        line-height: 1.25;
+      }
+
+      .logs-table .col-ms {
+        width: 3.4rem;
+      }
+
+      .logs-table .col-error {
+        width: 9%;
+      }
+
+      .logs-table .col-country {
+        width: 5rem;
+      }
+
+      .logs-table .col-actions {
+        width: 3.2rem;
+        text-align: center;
+      }
+
+      .logs-table .col-actions .btn {
+        height: 22px;
+        padding: 0 6px;
+        font-size: 12px;
+      }
+
+      .logs-table .mono {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+
+      .logs-table .badge--ok {
+        background: var(--ok-bg);
+        border-color: #6a8f6a;
+        color: #2f5d2f;
+      }
+
+      .logs-table .badge--miss {
+        background: var(--danger-bg);
+        border-color: var(--crimson);
+        color: var(--crimson-deep);
+      }
+
+      .logs-table .badge--ambiguous {
+        background: #f3ead6;
+        border-color: #b0893a;
+        color: #6b4e16;
+      }
+
+      .logs-pager {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+        min-height: 30px;
+        padding: 2px 6px;
+        border-top: 1px solid var(--rule);
+        background: var(--sheet);
+      }
+
+      .logs-pager .btn {
+        height: 24px;
+        padding: 0 8px;
+        font-size: 12px;
+      }
+
+      .logs-pager .rail__page {
+        min-width: 3.6rem;
+        font-size: 12px;
+      }
+
+      .logs-pager .rail__jump {
+        margin-left: auto;
+        gap: 3px;
+      }
+
+      .logs-pager .input--page {
+        width: 2.8rem;
+        height: 24px;
+        background: var(--paper);
+        font-size: 12px;
+      }
+
+      .logs-empty {
+        margin: 0;
+        padding: 24px 12px;
+        text-align: center;
+        color: var(--ink-soft);
         font-weight: 500;
       }
 
-      .logs__pager {
-        display: flex;
-        gap: 12px;
-        align-items: center;
-        margin-top: 16px;
+      @media (max-width: 900px) {
+        .logs-table .col-norm,
+        .logs-table .col-error,
+        .logs-table td:nth-child(3),
+        .logs-table td:nth-child(8) {
+          display: none;
+        }
       }
 
-      .mono {
-        font-variant-numeric: tabular-nums;
+      @media (max-width: 640px) {
+        .logs-app .chrome__health {
+          display: none;
+        }
+
+        .logs-table .col-ms,
+        .logs-table .col-country,
+        .logs-table td:nth-child(7),
+        .logs-table td:nth-child(9) {
+          display: none;
+        }
+
+        .logs-table .col-qids {
+          width: 28%;
+        }
       }
     </style>
   </head>
   <body>
-    <main class="logs">
-      <h1>Lookup 查询日志</h1>
-      <div id="summary" class="logs__summary" aria-live="polite">加载中…</div>
-      <table class="logs__table">
-        <thead>
-          <tr>
-            <th>queried_at</th>
-            <th>name</th>
-            <th>name_norm</th>
-            <th>match_status</th>
-            <th>result_count</th>
-            <th>qids</th>
-            <th>duration_ms</th>
-            <th>error</th>
-            <th>country</th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-      <div id="pager" class="logs__pager"></div>
-    </main>
+    <div class="logs-app">
+      <header class="chrome">
+        <h1 class="chrome__title">LOOKUP.QUERY.LOGS</h1>
+        <p id="health" class="chrome__health" aria-live="polite">全表命中率</p>
+        <a class="chrome__link" href="/">← 标定台</a>
+      </header>
+
+      <div id="summary" class="logs-summary" aria-live="polite">加载中…</div>
+
+      <div class="logs-scroll">
+        <table class="logs-table">
+          <thead>
+            <tr>
+              <th class="col-time" scope="col">时间</th>
+              <th class="col-name" scope="col">查询名</th>
+              <th class="col-norm" scope="col">归一化</th>
+              <th class="col-status" scope="col">状态</th>
+              <th class="col-count" scope="col">条数</th>
+              <th class="col-qids" scope="col">QIDs</th>
+              <th class="col-ms" scope="col">耗时</th>
+              <th class="col-error" scope="col">错误</th>
+              <th class="col-country" scope="col">国家</th>
+              <th class="col-actions" scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="logs-empty" hidden>暂无查询记录</p>
+      </div>
+
+      <div id="pager" class="logs-pager"></div>
+    </div>
     <script src="/lookup-logs.js" type="module"></script>
   </body>
 </html>
