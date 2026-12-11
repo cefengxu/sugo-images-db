@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS lookup_query_logs (
   queried_at DATETIME(3) NOT NULL,
   name VARCHAR(512) NOT NULL,
   name_norm VARCHAR(512) NOT NULL,
+  name_zh VARCHAR(512) NULL,
   match_status ENUM('ok','miss','ambiguous') NOT NULL,
   result_count INT UNSIGNED NOT NULL,
   qids JSON NOT NULL,

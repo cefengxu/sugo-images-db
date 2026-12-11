@@ -50,6 +50,13 @@ async function main() {
      ADD KEY idx_attractions_catalog_tier (catalog_tier)`,
     'added catalog_tier column',
   );
+  await ensureColumn(
+    'lookup_query_logs',
+    'name_zh',
+    `ALTER TABLE lookup_query_logs
+     ADD COLUMN name_zh VARCHAR(512) NULL AFTER name_norm`,
+    'added lookup_query_logs.name_zh column',
+  );
   console.log('migrate ok');
   await pool.end();
 }
