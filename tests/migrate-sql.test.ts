@@ -26,7 +26,9 @@ describe('SCHEMA_SQL', () => {
   it('creates lookup_query_logs', () => {
     expect(SCHEMA_SQL).toMatch(/CREATE TABLE IF NOT EXISTS lookup_query_logs/i);
     expect(SCHEMA_SQL).toMatch(/queried_at DATETIME\(3\) NOT NULL/);
-    expect(SCHEMA_SQL).toMatch(/\bname_zh VARCHAR\(512\) NULL/);
+    expect(SCHEMA_SQL).toMatch(
+      /CREATE TABLE IF NOT EXISTS lookup_query_logs[\s\S]*?\bname_zh VARCHAR\(512\) NULL[\s\S]*?ENGINE=InnoDB/,
+    );
     expect(SCHEMA_SQL).toMatch(/match_status ENUM\('ok','miss','ambiguous'\) NOT NULL/);
     expect(SCHEMA_SQL).toMatch(/\bcountry VARCHAR\(128\) NULL/);
     expect(SCHEMA_SQL).toMatch(/idx_lookup_logs_queried_at/);
