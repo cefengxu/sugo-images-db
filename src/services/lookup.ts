@@ -33,7 +33,10 @@ export function buildLookupResponse(
   };
 }
 
-export async function lookupByName(name: string): Promise<LookupResponse> {
+export async function lookupByName(
+  name: string,
+  opts?: { name_zh?: string | null },
+): Promise<LookupResponse> {
   const started = Date.now();
   const parts = buildNameMatchParts(name);
 
@@ -85,6 +88,7 @@ export async function lookupByName(name: string): Promise<LookupResponse> {
       queried_at: new Date(),
       name: parts.q,
       name_norm: parts.qNorm,
+      name_zh: opts?.name_zh,
       match_status,
       result_count,
       qids,
@@ -99,6 +103,7 @@ export async function lookupByName(name: string): Promise<LookupResponse> {
       queried_at: new Date(),
       name: parts.q,
       name_norm: parts.qNorm,
+      name_zh: opts?.name_zh,
       match_status: 'miss',
       result_count: 0,
       qids: [],

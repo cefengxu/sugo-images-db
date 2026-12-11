@@ -10,7 +10,9 @@ lookupRouter.get(
     if (req.query.name == null || String(req.query.name).trim() === '') {
       throw new AppError(400, 'VALIDATION', 'name required');
     }
-    const data = await lookupByName(String(req.query.name));
+    const rawZh = req.query.name_zh;
+    const name_zh = rawZh == null ? undefined : String(rawZh).trim() || undefined;
+    const data = await lookupByName(String(req.query.name), { name_zh });
     res.json(data);
   }),
 );

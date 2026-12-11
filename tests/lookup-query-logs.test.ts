@@ -157,6 +157,22 @@ describe('lookupByName persists to DB', () => {
     await lookupByName('   ');
     expect(query).not.toHaveBeenCalled();
   });
+
+  it('passes name_zh into INSERT params', async () => {
+    query.mockResolvedValueOnce([[{ total: 0 }]]).mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { lookupByName } = await import('../src/services/lookup.js');
+    await lookupByName('Unknown Place XYZ', { name_zh: '未知景点' });
+    const insertCall = query.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO lookup_query_logs'),
+    ) as [string, Record<string, unknown>];
+    expect(insertCall[1].name_zh).toBe('未知景点');
+  });
+
+  it('does not insert for blank name even with name_zh', async () => {
+    const { lookupByName } = await import('../src/services/lookup.js');
+    await lookupByName('   ', { name_zh: '中文' });
+    expect(query).not.toHaveBeenCalled();
+  });
 });
 
 describe('listLookupQueryLogs', () => {
