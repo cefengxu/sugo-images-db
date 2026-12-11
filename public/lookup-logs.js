@@ -73,6 +73,7 @@ function renderRows(items) {
         <tr data-id="${escapeHtml(row.id)}">
           <td class="mono col-time" title="${escapeHtml(row.queried_at)}">${escapeHtml(formatTime(row.queried_at))}</td>
           <td class="col-name" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</td>
+          <td class="col-name-zh" title="${escapeHtml(row.name_zh ?? '')}">${escapeHtml(row.name_zh ?? '')}</td>
           <td class="col-norm" title="${escapeHtml(row.name_norm)}">${escapeHtml(row.name_norm)}</td>
           <td class="col-status">${statusBadge(row.match_status)}</td>
           <td class="mono col-count">${escapeHtml(row.result_count)}</td>

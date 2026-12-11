@@ -161,6 +161,10 @@
         width: 14%;
       }
 
+      .logs-table .col-name-zh {
+        max-width: 10rem;
+      }
+
       .logs-table .col-norm {
         width: 11%;
       }
@@ -274,10 +278,9 @@
       }
 
       @media (max-width: 900px) {
+        .logs-table .col-name-zh,
         .logs-table .col-norm,
-        .logs-table .col-error,
-        .logs-table td:nth-child(3),
-        .logs-table td:nth-child(8) {
+        .logs-table .col-error {
           display: none;
         }
       }
@@ -288,9 +291,7 @@
         }
 
         .logs-table .col-ms,
-        .logs-table .col-country,
-        .logs-table td:nth-child(7),
-        .logs-table td:nth-child(9) {
+        .logs-table .col-country {
           display: none;
         }
 
@@ -316,6 +317,7 @@
             <tr>
               <th class="col-time" scope="col">时间</th>
               <th class="col-name" scope="col">查询名</th>
+              <th class="col-name-zh" scope="col">中文名</th>
               <th class="col-norm" scope="col">归一化</th>
               <th class="col-status" scope="col">状态</th>
               <th class="col-count" scope="col">条数</th>
