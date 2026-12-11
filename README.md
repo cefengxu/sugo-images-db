@@ -55,12 +55,38 @@ npm run dev
 
 未配置 OSS 时上传会失败（不再静默只写本地）。
 
+## 名称查找与查询日志
+
+### 管理台主页查找
+
+- UI：`http://127.0.0.1:1016/` 搜索框
+- API：`GET /api/attractions?q=&filter=&page=&pageSize=&continent=&country=&tier=`
+- 匹配：主名 `LIKE`（`name_zh` / `name_en`）+ `attraction_aliases.alias_norm` 精确；精确命中优先
+- **不**写入 `lookup_query_logs`
+
+### 对外 lookup（身份检索）
+
+- `GET /api/v1/lookup?name=&name_zh=`（`name` 必填；`name_zh` 可选）
+- 与主页 `q=` 同一套名称匹配（`buildNameMatchParts`）；**不支持** `tier`
+- `name_zh` 可选；**仅写入** `lookup_query_logs`，**不参与**匹配
+- 响应：`{ "results": [{ "wikidata_qid", "name_zh", "name_en" }], "match_status": "ok"|"miss"|"ambiguous" }`
+  - `ok`：恰 1 条；`miss`：0 条；`ambiguous`：≥2 条；`results` 最多 5 条
+- 本期不返回图片 URL
+- **副作用**：非空查询在成功或异常路径均 best-effort `INSERT` 到 `lookup_query_logs`（表含可空 `country` 供后续回填；日志行可包含 `name_zh`，未传时为 `NULL`；lookup **不**接收该参数）
+
+### `lookup_query_logs`
+
+- **写入**：`GET /api/v1/lookup`（主路径）；`npm run import:lookup-logs`（从 `logs/lookup/*.jsonl` 批量导入；无独立 PUT/PATCH 更新行内容）
+- **读取**：`GET /api/lookup-logs?page=&pageSize=` → `{ summary, page, pageSize, total, items }`（`items` 含 `name_zh`；`summary` 含 `ok` / `miss` / `ambiguous` 计数与 3 位小数占比）
+- **删除**：`DELETE /api/lookup-logs/:id` → `{ ok: true }`；不存在则 404
+- UI：`http://127.0.0.1:1016/lookup-logs.html`
+
 ## API 摘要
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | MySQL 连通性与 OSS 探测 |
-| GET | `/api/attractions` | 列表；返回 `items`（含 `catalog_tier`）、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize`、`continent`、`country`、`tier=light\|medium\|heavy`（**精确匹配** `catalog_tier`）。`q` 除中英文名子串匹配外，还会归一化后精确匹配 `attraction_aliases.alias_norm`（如 `The Eiffel Tower`、`Great Wall of China`），精确命中排前面 |
+| GET | `/api/attractions` | 列表；返回 `items`（含 `catalog_tier`）、`total`、`totalPages`、`stats.attractions`、`stats.annotated`；查询 `q`、`filter`、`page`、`pageSize`、`continent`、`country`、`tier=light\|medium\|heavy`。名称匹配见上一节「管理台主页查找」 |
 | POST | `/api/attractions` | 人工补录景点；必填 `countries_zh` 且 `name_zh`/`name_en` 至少一个；`wikidata_qid` 可空（空则生成 `QL_`）；派生 `country_primary_zh`；`meta_json.source=manual` |
 | GET | `/api/geo/facets` | 大洲/国家级联选项与计数；可选 `continent=` 只返回该洲国家 |
 | GET | `/api/attractions/:qid` | 景点详情；`includeRejected=1` 含已拒绝图；另返回 `aliases`（已过滤与主名重复项，zh→en→其他） |
@@ -70,11 +96,9 @@ npm run dev
 | POST | `/api/images/:id/confirm` | 确认图片 |
 | POST | `/api/images/:id/reject` | 拒绝图片 |
 | DELETE | `/api/images/:id` | 硬删除图片（删库行 + OSS 对象） |
-| GET | `/api/v1/lookup?name=` | 按名称检索景点身份（与管理台 `q=` **同一套**策略：主名 `LIKE` + `alias_norm` 精确；精确优先）。返回 `{ results, match_status }`，`match_status` 为 `ok`（恰 1 条）/ `miss` / `ambiguous`；`results` 最多 5 条，**本期不返回图片**。每次非空查询写入表 `lookup_query_logs`（best-effort；含可空 `country` 供后续回填，lookup **不**接收该参数）。**不支持** `tier` |
-| GET | `/api/lookup-logs?page=&pageSize=` | lookup 查询日志分页；含全表 `summary`（`ok` / `miss` / `ambiguous` 计数与 3 位小数占比） |
-| DELETE | `/api/lookup-logs/:id` | 硬删除一条查询日志；不存在则 404 |
-
-查询日志查看器：`http://127.0.0.1:1016/lookup-logs.html`
+| GET | `/api/v1/lookup?name=&name_zh=` | 对外身份检索并写入 `lookup_query_logs`；`name_zh` 可选，详见上一节「对外 lookup」 |
+| GET | `/api/lookup-logs?page=&pageSize=` | 查询日志分页 + `summary`；详见上一节「lookup_query_logs」 |
+| DELETE | `/api/lookup-logs/:id` | 硬删除一条查询日志；详见上一节「lookup_query_logs」 |
 
 列表地理筛选：`country` 精确匹配 `country_primary_zh`；仅传 `continent` 时匹配该洲映射国家（`其他` 为未映射或空）。二者与 `q` / `filter` 可叠加。
 
