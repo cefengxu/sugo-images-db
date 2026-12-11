@@ -72,7 +72,7 @@ npm run dev
 - 响应：`{ "results": [{ "wikidata_qid", "name_zh", "name_en" }], "match_status": "ok"|"miss"|"ambiguous" }`
   - `ok`：恰 1 条；`miss`：0 条；`ambiguous`：≥2 条；`results` 最多 5 条
 - 本期不返回图片 URL
-- **副作用**：非空查询在成功或异常路径均 best-effort `INSERT` 到 `lookup_query_logs`（表含可空 `country` 供后续回填；日志行可包含 `name_zh`，未传时为 `NULL`；lookup **不**接收该参数）
+- **副作用**：非空查询在成功或异常路径均 best-effort `INSERT` 到 `lookup_query_logs`；日志行可包含可选 `name_zh`（未传时为 `NULL`）；表里仍保留可空 `country` 供后续回填，lookup **不**接收 `country`
 
 ### `lookup_query_logs`
 
