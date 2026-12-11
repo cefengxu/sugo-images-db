@@ -69,17 +69,65 @@ npm run dev
 - `GET /api/v1/lookup?name=&name_zh=`（`name` 必填；`name_zh` 可选）
 - 与主页 `q=` 同一套名称匹配（`buildNameMatchParts`）；**不支持** `tier`
 - `name_zh` 可选；**仅写入** `lookup_query_logs`，**不参与**匹配
-- 响应：`{ "results": [{ "wikidata_qid", "name_zh", "name_en" }], "match_status": "ok"|"miss"|"ambiguous" }`
-  - `ok`：恰 1 条；`miss`：0 条；`ambiguous`：≥2 条；`results` 最多 5 条
 - 本期不返回图片 URL
 - **副作用**：非空查询在成功或异常路径均 best-effort `INSERT` 到 `lookup_query_logs`；日志行可包含可选 `name_zh`（未传时为 `NULL`）；表里仍保留可空 `country` 供后续回填，lookup **不**接收 `country`
+
+**请求示例：**
+
+```http
+GET /api/v1/lookup?name=Eiffel%20Tower&name_zh=%E5%9F%83%E8%8F%B2%E5%B0%94%E9%93%81%E5%A1%94
+```
+
+也可只传英文名（兼容旧调用方）：
+
+```http
+GET /api/v1/lookup?name=Eiffel%20Tower
+```
+
+**响应示例（形状不变）：**
+
+```json
+{
+  "results": [
+    {
+      "wikidata_qid": "Q243",
+      "name_zh": "埃菲尔铁塔",
+      "name_en": "Eiffel Tower"
+    }
+  ],
+  "match_status": "ok"
+}
+```
+
+- `match_status`：`ok`（恰 1 条）/ `miss`（0 条）/ `ambiguous`（≥2 条）；`results` 最多 5 条
+- 缺 `name` 或空白 → `400` `{ "error": { "code": "VALIDATION", "message": "name required" } }`
 
 ### `lookup_query_logs`
 
 - **写入**：`GET /api/v1/lookup`（主路径）；`npm run import:lookup-logs`（从 `logs/lookup/*.jsonl` 批量导入；无独立 PUT/PATCH 更新行内容）
-- **读取**：`GET /api/lookup-logs?page=&pageSize=` → `{ summary, page, pageSize, total, items }`（`items` 含 `name_zh`；`summary` 含 `ok` / `miss` / `ambiguous` 计数与 3 位小数占比）
+- **读取**：`GET /api/lookup-logs?page=&pageSize=` → `{ summary, page, pageSize, total, items }`（`summary` 含 `ok` / `miss` / `ambiguous` 计数与 3 位小数占比）
 - **删除**：`DELETE /api/lookup-logs/:id` → `{ ok: true }`；不存在则 404
 - UI：`http://127.0.0.1:1016/lookup-logs.html`
+
+**日志列表 `items[]` 字段（含新增 `name_zh`）：**
+
+```json
+{
+  "id": 12,
+  "queried_at": "2026-12-11T10:00:00.000Z",
+  "name": "Eiffel Tower",
+  "name_norm": "eiffel tower",
+  "name_zh": "埃菲尔铁塔",
+  "match_status": "ok",
+  "result_count": 1,
+  "qids": ["Q243"],
+  "duration_ms": 42,
+  "error": null,
+  "country": null
+}
+```
+
+未传 / 空白 `name_zh` 时该字段为 `null`。
 
 ## API 摘要
 
