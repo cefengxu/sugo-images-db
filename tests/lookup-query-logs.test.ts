@@ -47,6 +47,7 @@ describe('insertLookupQueryLog', () => {
       queried_at: new Date('2026-12-07T06:32:19.835Z'),
       name: 'The Eiffel Tower',
       name_norm: 'eiffel tower',
+      name_zh: null,
       match_status: 'ok',
       result_count: 1,
       qids: ['Q243'],
@@ -57,9 +58,48 @@ describe('insertLookupQueryLog', () => {
     const [sql, params] = query.mock.calls[0] as [string, Record<string, unknown>];
     expect(sql).toMatch(/INSERT INTO lookup_query_logs/i);
     expect(sql).not.toMatch(/\bcountry\b/i);
+    expect(sql).toMatch(/name_zh/i);
     expect(params.name).toBe('The Eiffel Tower');
+    expect(params.name_zh).toBeNull();
     expect(params.qids).toBe(JSON.stringify(['Q243']));
     expect(params.error).toBeNull();
+  });
+
+  it('persists trimmed name_zh and truncates to 512', async () => {
+    query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { insertLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    const long = '中'.repeat(600);
+    await insertLookupQueryLog({
+      queried_at: new Date('2026-12-07T06:32:19.835Z'),
+      name: 'The Eiffel Tower',
+      name_norm: 'eiffel tower',
+      name_zh: `  ${long}  `,
+      match_status: 'ok',
+      result_count: 1,
+      qids: ['Q243'],
+      duration_ms: 233,
+      error: null,
+    });
+    const [, params] = query.mock.calls[0] as [string, Record<string, unknown>];
+    expect(params.name_zh).toBe('中'.repeat(512));
+  });
+
+  it('stores blank name_zh as null', async () => {
+    query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { insertLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await insertLookupQueryLog({
+      queried_at: new Date('2026-12-07T06:32:19.835Z'),
+      name: 'x',
+      name_norm: 'x',
+      name_zh: '   ',
+      match_status: 'miss',
+      result_count: 0,
+      qids: [],
+      duration_ms: 1,
+      error: null,
+    });
+    const [, params] = query.mock.calls[0] as [string, Record<string, unknown>];
+    expect(params.name_zh).toBeNull();
   });
 
   it('swallows DB errors (best-effort)', async () => {
@@ -140,6 +180,7 @@ describe('listLookupQueryLogs', () => {
             queried_at: new Date('2026-12-07T07:00:00.000Z'),
             name: 'B',
             name_norm: 'b',
+            name_zh: '埃菲尔铁塔',
             match_status: 'ok',
             result_count: 1,
             qids: ['Q2'],
@@ -159,7 +200,10 @@ describe('listLookupQueryLogs', () => {
     expect(out.summary.ok_rate).toBe(0.667);
     expect(out.items).toHaveLength(1);
     expect(out.items[0].queried_at).toBe('2026-12-07T07:00:00.000Z');
+    expect(out.items[0].name_zh).toBe('埃菲尔铁塔');
     expect(out.items[0].qids).toEqual(['Q2']);
+    const [listSql] = query.mock.calls[1] as [string, Record<string, unknown>];
+    expect(listSql).toMatch(/name_zh/i);
     const [, listParams] = query.mock.calls[1] as [string, Record<string, unknown>];
     expect(listParams.limit).toBe(200);
     expect(listParams.offset).toBe(0);
@@ -231,12 +275,14 @@ describe('parseLookupLogJsonlLine', () => {
     expect(row).toMatchObject({
       name: 'The Eiffel Tower',
       name_norm: 'eiffel tower',
+      name_zh: null,
       match_status: 'ok',
       result_count: 1,
       qids: ['Q243'],
       duration_ms: 233,
       error: null,
     });
+    expect(row?.name_zh).toBeNull();
     expect(row?.queried_at.toISOString()).toBe('2026-12-07T06:32:19.835Z');
   });
 

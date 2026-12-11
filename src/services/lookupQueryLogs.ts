@@ -7,6 +7,7 @@ export type LookupQueryLogInput = {
   queried_at: Date;
   name: string;
   name_norm: string;
+  name_zh?: string | null;
   match_status: MatchStatus;
   result_count: number;
   qids: string[];
@@ -29,6 +30,7 @@ export type LookupQueryLogRow = {
   queried_at: string;
   name: string;
   name_norm: string;
+  name_zh: string | null;
   match_status: MatchStatus;
   result_count: number;
   qids: string[];
@@ -88,6 +90,14 @@ function parseQids(raw: unknown): string[] {
   return [];
 }
 
+/** Trim; empty → null; truncate to 512. */
+export function normalizeLookupNameZh(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  const t = String(raw).trim();
+  if (!t) return null;
+  return t.length > 512 ? t.slice(0, 512) : t;
+}
+
 function toIso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   const s = String(value ?? '');
@@ -115,13 +125,14 @@ export async function insertLookupQueryLog(entry: LookupQueryLogInput): Promise<
   try {
     await pool.query(
       `INSERT INTO lookup_query_logs
-        (queried_at, name, name_norm, match_status, result_count, qids, duration_ms, error)
+        (queried_at, name, name_norm, name_zh, match_status, result_count, qids, duration_ms, error)
        VALUES
-        (:queried_at, :name, :name_norm, :match_status, :result_count, CAST(:qids AS JSON), :duration_ms, :error)`,
+        (:queried_at, :name, :name_norm, :name_zh, :match_status, :result_count, CAST(:qids AS JSON), :duration_ms, :error)`,
       {
         queried_at: entry.queried_at,
         name: entry.name,
         name_norm: entry.name_norm,
+        name_zh: normalizeLookupNameZh(entry.name_zh),
         match_status: entry.match_status,
         result_count: entry.result_count,
         qids: JSON.stringify(entry.qids),
@@ -161,6 +172,7 @@ export function parseLookupLogJsonlLine(line: string): LookupQueryLogInput | nul
     queried_at: ts,
     name,
     name_norm,
+    name_zh: null,
     match_status,
     result_count,
     qids,
@@ -190,7 +202,7 @@ export async function listLookupQueryLogs(opts?: {
   const summary = buildLookupLogSummary(buildCountsFromStatusRows(statusRows));
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT id, queried_at, name, name_norm, match_status, result_count, qids,
+    `SELECT id, queried_at, name, name_norm, name_zh, match_status, result_count, qids,
             duration_ms, error, country
      FROM lookup_query_logs
      ORDER BY queried_at DESC, id DESC
@@ -203,6 +215,7 @@ export async function listLookupQueryLogs(opts?: {
     queried_at: toIso((row as any).queried_at),
     name: String((row as any).name),
     name_norm: String((row as any).name_norm),
+    name_zh: (row as any).name_zh == null ? null : String((row as any).name_zh),
     match_status: (row as any).match_status as MatchStatus,
     result_count: Number((row as any).result_count) || 0,
     qids: parseQids((row as any).qids),
