@@ -286,6 +286,29 @@ describe('resolveLookupQueryLog', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it('re-reads winner values when UPDATE loses race (affectedRows 0)', async () => {
+    const winnerWhen = new Date('2026-12-12T02:30:00.000Z');
+    query
+      .mockResolvedValueOnce([
+        [{ id: 7, match_status: 'miss', resolved_at: null, resolved_qid: null }],
+      ])
+      .mockResolvedValueOnce([{ affectedRows: 0 }])
+      .mockResolvedValueOnce([
+        [{ id: 7, match_status: 'miss', resolved_at: winnerWhen, resolved_qid: 'QL_winner' }],
+      ]);
+    const { resolveLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    const out = await resolveLookupQueryLog(7, 'QL_loser');
+    expect(out).toEqual({
+      ok: true,
+      id: 7,
+      resolved_at: '2026-12-12T02:30:00.000Z',
+      resolved_qid: 'QL_winner',
+    });
+    expect(query).toHaveBeenCalledTimes(3);
+    const [rereadSql] = query.mock.calls[2] as [string, Record<string, unknown>];
+    expect(rereadSql).toMatch(/SELECT id, match_status, resolved_at, resolved_qid/i);
+  });
+
   it('rejects non-miss', async () => {
     query.mockResolvedValueOnce([
       [{ id: 7, match_status: 'ok', resolved_at: null, resolved_qid: null }],

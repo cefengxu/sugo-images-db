@@ -268,12 +268,31 @@ export async function resolveLookupQueryLog(
   }
 
   const resolved_at = new Date();
-  await pool.query<ResultSetHeader>(
+  const [updateResult] = await pool.query<ResultSetHeader>(
     `UPDATE lookup_query_logs
      SET resolved_at = :resolved_at, resolved_qid = :resolved_qid
      WHERE id = :id AND resolved_at IS NULL`,
     { id, resolved_at, resolved_qid: qid },
   );
+
+  if (!updateResult.affectedRows) {
+    // Lost race: another writer resolved first — return stored idempotent values.
+    const [again] = await pool.query<RowDataPacket[]>(
+      `SELECT id, match_status, resolved_at, resolved_qid
+       FROM lookup_query_logs WHERE id = :id`,
+      { id },
+    );
+    const stored = again[0] as RowDataPacket | undefined;
+    if (!stored || (stored as any).resolved_at == null) {
+      throw new AppError(404, 'NOT_FOUND', 'lookup log not found');
+    }
+    return {
+      ok: true,
+      id,
+      resolved_at: toIso((stored as any).resolved_at),
+      resolved_qid: String((stored as any).resolved_qid ?? ''),
+    };
+  }
 
   return {
     ok: true,
