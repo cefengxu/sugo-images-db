@@ -1,6 +1,9 @@
 const PAGE_SIZE = 50;
 
 let page = 1;
+let expandedId = null;
+let createCountries = [];
+let lastItems = [];
 
 const summaryEl = document.getElementById('summary');
 const rowsEl = document.getElementById('rows');
@@ -34,6 +37,12 @@ function statusBadge(status) {
   return `<span class="${cls}">${escapeHtml(s)}</span>`;
 }
 
+function resolvedBadge(row) {
+  if (!row.resolved_at) return '';
+  const qid = row.resolved_qid || '';
+  return `<span class="badge badge--resolved" title="${escapeHtml(qid)}">resolved</span>`;
+}
+
 function renderSummary(summary) {
   const hit = pct(summary.ok_rate);
   healthEl.textContent = `命中率 ${hit}`;
@@ -61,13 +70,15 @@ function renderSummary(summary) {
 }
 
 function renderRows(items) {
-  if (!items.length) {
+  lastItems = items || [];
+  if (!lastItems.length) {
     rowsEl.innerHTML = '';
     emptyEl.hidden = false;
+    expandedId = null;
     return;
   }
   emptyEl.hidden = true;
-  rowsEl.innerHTML = items
+  rowsEl.innerHTML = lastItems
     .map(
       (row) => `
         <tr data-id="${escapeHtml(row.id)}">
@@ -75,19 +86,32 @@ function renderRows(items) {
           <td class="col-name" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</td>
           <td class="col-name-zh" title="${escapeHtml(row.name_zh ?? '')}">${escapeHtml(row.name_zh ?? '')}</td>
           <td class="col-norm" title="${escapeHtml(row.name_norm)}">${escapeHtml(row.name_norm)}</td>
-          <td class="col-status">${statusBadge(row.match_status)}</td>
+          <td class="col-status">${statusBadge(row.match_status)}${resolvedBadge(row)}</td>
           <td class="mono col-count">${escapeHtml(row.result_count)}</td>
           <td class="mono col-qids" title="${escapeHtml((row.qids || []).join(', '))}">${escapeHtml((row.qids || []).join(', '))}</td>
           <td class="mono col-ms">${escapeHtml(row.duration_ms)}</td>
           <td class="col-error" title="${escapeHtml(row.error ?? '')}">${escapeHtml(row.error ?? '')}</td>
           <td class="col-country">${escapeHtml(row.country ?? '')}</td>
           <td class="col-actions">
+            ${
+              row.match_status === 'miss' && !row.resolved_at
+                ? `<button type="button" class="btn btn--secondary js-create-log" data-id="${escapeHtml(row.id)}" aria-label="补录">补录</button>`
+                : ''
+            }
             <button type="button" class="btn btn--secondary js-delete-log" data-id="${escapeHtml(row.id)}" aria-label="删除">删</button>
           </td>
         </tr>
       `,
     )
     .join('');
+  if (expandedId != null) {
+    const still = lastItems.find((r) => Number(r.id) === Number(expandedId));
+    if (still && still.match_status === 'miss' && !still.resolved_at) {
+      openCreateForm(still);
+    } else {
+      expandedId = null;
+    }
+  }
 }
 
 function jumpToPage(totalPages) {
@@ -180,7 +204,268 @@ async function deleteLog(id) {
   }
 }
 
-rowsEl.addEventListener('click', (ev) => {
+function closeCreateForm() {
+  rowsEl.querySelectorAll('tr.logs-create-row').forEach((tr) => tr.remove());
+  expandedId = null;
+}
+
+function typeOptions() {
+  const types = [
+    '国家公园',
+    '城堡',
+    '宫殿',
+    '博物馆',
+    '考古遗址',
+    '美术馆',
+    '主题公园',
+    '动物园',
+    '植物园',
+    '自然',
+    '水族馆',
+    '文化',
+    '地铁站',
+  ];
+  return types.map((t) => `<option value="${t}">${t}</option>`).join('');
+}
+
+function countryOptions(selected) {
+  // facets countries are `{ name, continent, count }` (same as homepage `renderCreateCountryOptions`)
+  const names = [...createCountries]
+    .map((c) => c.name)
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, 'zh'));
+  const opts = ['<option value="">请选择国家</option>'];
+  for (const name of names) {
+    opts.push(
+      `<option value="${escapeHtml(name)}"${name === selected ? ' selected' : ''}>${escapeHtml(name)}</option>`,
+    );
+  }
+  return opts.join('');
+}
+
+async function ensureCountries() {
+  if (createCountries.length) return;
+  const res = await fetch('/api/geo/facets');
+  if (!res.ok) throw new Error(`国家列表加载失败 HTTP ${res.status}`);
+  const data = await res.json();
+  createCountries = data.countries || [];
+}
+
+function openCreateForm(row) {
+  closeCreateForm();
+  expandedId = Number(row.id);
+  const dataTr = rowsEl.querySelector(`tr[data-id="${CSS.escape(String(row.id))}"]`);
+  if (!dataTr) {
+    expandedId = null;
+    return;
+  }
+
+  const prefZh = row.name_zh || '';
+  const prefEn = row.name || '';
+  const prefCountry = row.country || '';
+
+  const tr = document.createElement('tr');
+  tr.className = 'logs-create-row';
+  tr.dataset.forId = String(row.id);
+  tr.innerHTML = `
+    <td colspan="11">
+      <form class="logs-create-form js-create-form">
+        <label class="field">
+          <span class="field__label">Wikidata QID（可空，空则自动 QL_）</span>
+          <input type="text" name="wikidata_qid" class="input" placeholder="Q12345" autocomplete="off" />
+        </label>
+        <div class="rail__create-row">
+          <label class="field">
+            <span class="field__label">中文名</span>
+            <input type="text" name="name_zh" class="input" autocomplete="off" value="${escapeHtml(prefZh)}" />
+          </label>
+          <label class="field">
+            <span class="field__label">英文名</span>
+            <input type="text" name="name_en" class="input" autocomplete="off" value="${escapeHtml(prefEn)}" />
+          </label>
+        </div>
+        <label class="field">
+          <span class="field__label">国家（必填）</span>
+          <select name="countries_zh" class="input js-create-country" required>
+            ${countryOptions(prefCountry)}
+          </select>
+        </label>
+        <div class="rail__create-row">
+          <label class="field">
+            <span class="field__label">类型</span>
+            <select name="type_zh" class="input">
+              <option value="">（空）</option>
+              ${typeOptions()}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">类型组</span>
+            <select name="type_group" class="input">
+              <option value="">（空）</option>
+              <option value="core">core</option>
+              <option value="museum">museum</option>
+              <option value="arch">arch</option>
+              <option value="historic">historic</option>
+              <option value="garden">garden</option>
+            </select>
+          </label>
+        </div>
+        <div class="rail__create-row">
+          <label class="field">
+            <span class="field__label">纬度</span>
+            <input type="number" name="lat" class="input" step="any" />
+          </label>
+          <label class="field">
+            <span class="field__label">经度</span>
+            <input type="number" name="lon" class="input" step="any" />
+          </label>
+        </div>
+        <div class="rail__create-row">
+          <label class="field">
+            <span class="field__label">世界遗产</span>
+            <select name="is_world_heritage" class="input js-create-heritage">
+              <option value="false" selected>否</option>
+              <option value="true">是</option>
+            </select>
+          </label>
+          <label class="field js-unesco-field" hidden>
+            <span class="field__label">UNESCO ID</span>
+            <input type="text" name="unesco_id" class="input" placeholder="遗产编号" />
+          </label>
+        </div>
+        <label class="field">
+          <span class="field__label">游览热度分 tour_score（可空）</span>
+          <input type="number" name="tour_score" class="input" step="1" placeholder="越高列表越靠前" />
+        </label>
+        <div class="rail__create-actions">
+          <button type="submit" class="btn btn--primary">保存</button>
+          <button type="button" class="btn btn--secondary js-create-cancel">取消</button>
+        </div>
+        <p class="rail__create-hint">中/英文名至少填一个；国家必选。保存后将标记本条日志为 resolved。</p>
+        <p class="logs-create-error js-create-error" hidden></p>
+      </form>
+    </td>
+  `;
+  dataTr.after(tr);
+
+  const form = tr.querySelector('.js-create-form');
+  const heritage = form.querySelector('.js-create-heritage');
+  const unescoField = form.querySelector('.js-unesco-field');
+  const syncUnesco = () => {
+    unescoField.hidden = String(heritage.value) !== 'true';
+  };
+  heritage.addEventListener('change', syncUnesco);
+  syncUnesco();
+
+  form.querySelector('.js-create-cancel').addEventListener('click', () => closeCreateForm());
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleCreateSubmit(form, row);
+  });
+}
+
+async function resolveLog(id, wikidata_qid) {
+  const res = await fetch(`/api/lookup-logs/${id}/resolve`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ wikidata_qid }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = body?.error?.message || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return body;
+}
+
+async function handleCreateSubmit(form, row) {
+  const errEl = form.querySelector('.js-create-error');
+  errEl.hidden = true;
+  errEl.textContent = '';
+
+  const fd = new FormData(form);
+  const name_zh = String(fd.get('name_zh') || '').trim();
+  const name_en = String(fd.get('name_en') || '').trim();
+  const countries_zh = String(fd.get('countries_zh') || '').trim();
+  if (!name_zh && !name_en) {
+    errEl.textContent = '请填写中文名或英文名';
+    errEl.hidden = false;
+    return;
+  }
+  if (!countries_zh) {
+    errEl.textContent = '请填写国家';
+    errEl.hidden = false;
+    return;
+  }
+
+  const payload = {
+    wikidata_qid: String(fd.get('wikidata_qid') || '').trim() || undefined,
+    name_zh: name_zh || undefined,
+    name_en: name_en || undefined,
+    countries_zh,
+    type_zh: String(fd.get('type_zh') || '').trim() || undefined,
+    type_group: String(fd.get('type_group') || '').trim() || undefined,
+    unesco_id: String(fd.get('unesco_id') || '').trim() || undefined,
+    is_world_heritage: String(fd.get('is_world_heritage') || 'false'),
+  };
+  const lat = String(fd.get('lat') || '').trim();
+  const lon = String(fd.get('lon') || '').trim();
+  const tour_score = String(fd.get('tour_score') || '').trim();
+  if (lat) payload.lat = Number(lat);
+  if (lon) payload.lon = Number(lon);
+  if (tour_score) payload.tour_score = Number(tour_score);
+
+  let qid = payload.wikidata_qid;
+
+  try {
+    const res = await fetch('/api/attractions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 409 && qid) {
+      // attraction already exists with this QID — proceed to resolve only
+    } else if (!res.ok) {
+      const msg = body?.error?.message || `HTTP ${res.status}`;
+      throw new Error(msg);
+    } else {
+      qid = body.attraction?.wikidata_qid || qid;
+      if (qid) {
+        const qidInput = form.querySelector('input[name="wikidata_qid"]');
+        if (qidInput) qidInput.value = qid;
+      }
+    }
+    if (!qid) throw new Error('补录成功但未返回 QID');
+
+    await resolveLog(row.id, qid);
+    closeCreateForm();
+    await load();
+  } catch (err) {
+    errEl.textContent = `补录失败: ${err.message}`;
+    errEl.hidden = false;
+  }
+}
+
+rowsEl.addEventListener('click', async (ev) => {
+  const createBtn = ev.target.closest('.js-create-log');
+  if (createBtn && rowsEl.contains(createBtn)) {
+    const id = Number(createBtn.getAttribute('data-id'));
+    const row = lastItems.find((r) => Number(r.id) === id);
+    if (!row) return;
+    if (expandedId === id) {
+      closeCreateForm();
+      return;
+    }
+    try {
+      await ensureCountries();
+      openCreateForm(row);
+    } catch (err) {
+      summaryEl.textContent = `补录表单打开失败: ${err.message}`;
+    }
+    return;
+  }
+
   const btn = ev.target.closest('.js-delete-log');
   if (!btn || !rowsEl.contains(btn)) return;
   const id = Number(btn.getAttribute('data-id'));

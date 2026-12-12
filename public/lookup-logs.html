@@ -170,7 +170,7 @@
       }
 
       .logs-table .col-status {
-        width: 4.6rem;
+        width: 7.2rem;
       }
 
       .logs-table .col-count {
@@ -202,7 +202,7 @@
       }
 
       .logs-table .col-actions {
-        width: 3.2rem;
+        width: 5.6rem;
         text-align: center;
       }
 
@@ -233,6 +233,60 @@
         background: #f3ead6;
         border-color: #b0893a;
         color: #6b4e16;
+      }
+
+      .logs-table .badge--resolved {
+        margin-left: 4px;
+        background: color-mix(in srgb, var(--ink-soft) 18%, transparent);
+        color: var(--ink-soft);
+      }
+
+      .logs-create-row td {
+        padding: 10px 12px 14px;
+        background: color-mix(in srgb, var(--paper) 92%, var(--ink) 8%);
+        border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+        white-space: normal;
+        overflow: visible;
+        text-overflow: unset;
+      }
+
+      .logs-create-form {
+        display: grid;
+        gap: 8px;
+        max-width: 52rem;
+      }
+
+      .logs-create-form .rail__create-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .logs-create-form .rail__create-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .logs-create-form .field__label {
+        display: block;
+        font-size: 12px;
+        color: var(--ink-soft);
+        margin-bottom: 2px;
+      }
+
+      .logs-create-error {
+        margin: 0;
+        color: #a33;
+        font-size: 13px;
+      }
+
+      .logs-table .col-actions {
+        white-space: nowrap;
+      }
+
+      .logs-table .col-actions .btn {
+        margin-right: 4px;
       }
 
       .logs-pager {
