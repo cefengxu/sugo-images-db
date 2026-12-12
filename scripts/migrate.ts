@@ -57,6 +57,14 @@ async function main() {
      ADD COLUMN name_zh VARCHAR(512) NULL AFTER name_norm`,
     'added lookup_query_logs.name_zh column',
   );
+  await ensureColumn(
+    'lookup_query_logs',
+    'resolved_at',
+    `ALTER TABLE lookup_query_logs
+     ADD COLUMN resolved_at DATETIME(3) NULL AFTER country,
+     ADD COLUMN resolved_qid VARCHAR(32) NULL AFTER resolved_at`,
+    'added lookup_query_logs.resolved_at/resolved_qid columns',
+  );
   console.log('migrate ok');
   await pool.end();
 }

@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS lookup_query_logs (
   duration_ms INT UNSIGNED NOT NULL,
   error VARCHAR(512) NULL,
   country VARCHAR(128) NULL,
+  resolved_at DATETIME(3) NULL,
+  resolved_qid VARCHAR(32) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_lookup_logs_queried_at (queried_at),
   KEY idx_lookup_logs_match_status (match_status)
