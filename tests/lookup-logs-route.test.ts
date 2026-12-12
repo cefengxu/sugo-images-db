@@ -3,10 +3,12 @@ import request from 'supertest';
 
 const listLookupQueryLogs = vi.fn();
 const deleteLookupQueryLog = vi.fn();
+const resolveLookupQueryLog = vi.fn();
 
 vi.mock('../src/services/lookupQueryLogs.js', () => ({
   listLookupQueryLogs: (...a: unknown[]) => listLookupQueryLogs(...a),
   deleteLookupQueryLog: (...a: unknown[]) => deleteLookupQueryLog(...a),
+  resolveLookupQueryLog: (...a: unknown[]) => resolveLookupQueryLog(...a),
 }));
 
 vi.mock('../src/middleware/auth.js', () => ({
@@ -17,6 +19,7 @@ describe('GET /api/lookup-logs', () => {
   beforeEach(() => {
     listLookupQueryLogs.mockReset();
     deleteLookupQueryLog.mockReset();
+    resolveLookupQueryLog.mockReset();
     vi.resetModules();
   });
 
@@ -48,6 +51,7 @@ describe('DELETE /api/lookup-logs/:id', () => {
   beforeEach(() => {
     listLookupQueryLogs.mockReset();
     deleteLookupQueryLog.mockReset();
+    resolveLookupQueryLog.mockReset();
     vi.resetModules();
   });
 
@@ -66,5 +70,41 @@ describe('DELETE /api/lookup-logs/:id', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION');
     expect(deleteLookupQueryLog).not.toHaveBeenCalled();
+  });
+});
+
+describe('PATCH /api/lookup-logs/:id/resolve', () => {
+  beforeEach(() => {
+    listLookupQueryLogs.mockReset();
+    deleteLookupQueryLog.mockReset();
+    resolveLookupQueryLog.mockReset();
+    vi.resetModules();
+  });
+
+  it('resolves and returns payload', async () => {
+    const payload = {
+      ok: true as const,
+      id: 7,
+      resolved_at: '2026-05-01T12:00:00.000Z',
+      resolved_qid: 'Q123',
+    };
+    resolveLookupQueryLog.mockResolvedValueOnce(payload);
+    const { createApp } = await import('../src/app.js');
+    const res = await request(createApp())
+      .patch('/api/lookup-logs/7/resolve')
+      .send({ wikidata_qid: 'Q123' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(payload);
+    expect(resolveLookupQueryLog).toHaveBeenCalledWith(7, 'Q123');
+  });
+
+  it('rejects invalid id', async () => {
+    const { createApp } = await import('../src/app.js');
+    const res = await request(createApp())
+      .patch('/api/lookup-logs/abc/resolve')
+      .send({ wikidata_qid: 'Q123' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION');
+    expect(resolveLookupQueryLog).not.toHaveBeenCalled();
   });
 });
