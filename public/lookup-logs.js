@@ -380,8 +380,36 @@ async function resolveLog(id, wikidata_qid) {
 
 async function handleCreateSubmit(form, row) {
   const errEl = form.querySelector('.js-create-error');
+  const submitBtn = form.querySelector('button[type="submit"]');
   errEl.hidden = true;
   errEl.textContent = '';
+
+  if (form.dataset.inFlight === '1') return;
+
+  const finishResolve = async (qid) => {
+    await resolveLog(row.id, qid);
+    closeCreateForm();
+    await load();
+  };
+
+  const setInFlight = (on) => {
+    if (on) form.dataset.inFlight = '1';
+    else delete form.dataset.inFlight;
+    if (submitBtn) submitBtn.disabled = on;
+  };
+
+  if (form.dataset.createdQid) {
+    setInFlight(true);
+    try {
+      await finishResolve(form.dataset.createdQid);
+    } catch (err) {
+      errEl.textContent = `补录失败: ${err.message}`;
+      errEl.hidden = false;
+    } finally {
+      setInFlight(false);
+    }
+    return;
+  }
 
   const fd = new FormData(form);
   const name_zh = String(fd.get('name_zh') || '').trim();
@@ -417,6 +445,7 @@ async function handleCreateSubmit(form, row) {
 
   let qid = payload.wikidata_qid;
 
+  setInFlight(true);
   try {
     const res = await fetch('/api/attractions', {
       method: 'POST',
@@ -432,18 +461,19 @@ async function handleCreateSubmit(form, row) {
     } else {
       qid = body.attraction?.wikidata_qid || qid;
       if (qid) {
+        form.dataset.createdQid = qid;
         const qidInput = form.querySelector('input[name="wikidata_qid"]');
         if (qidInput) qidInput.value = qid;
       }
     }
     if (!qid) throw new Error('补录成功但未返回 QID');
 
-    await resolveLog(row.id, qid);
-    closeCreateForm();
-    await load();
+    await finishResolve(qid);
   } catch (err) {
     errEl.textContent = `补录失败: ${err.message}`;
     errEl.hidden = false;
+  } finally {
+    setInFlight(false);
   }
 }
 
