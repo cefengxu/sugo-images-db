@@ -4,6 +4,8 @@ let page = 1;
 let expandedId = null;
 let createCountries = [];
 let lastItems = [];
+/** Survives form close/cancel so reopen can skip create and resolve-only. */
+const createdQidsByLogId = Object.create(null);
 
 const summaryEl = document.getElementById('summary');
 const rowsEl = document.getElementById('rows');
@@ -263,6 +265,7 @@ function openCreateForm(row) {
   const prefZh = row.name_zh || '';
   const prefEn = row.name || '';
   const prefCountry = row.country || '';
+  const savedQid = createdQidsByLogId[row.id] || '';
 
   const tr = document.createElement('tr');
   tr.className = 'logs-create-row';
@@ -272,7 +275,7 @@ function openCreateForm(row) {
       <form class="logs-create-form js-create-form">
         <label class="field">
           <span class="field__label">Wikidata QID（可空，空则自动 QL_）</span>
-          <input type="text" name="wikidata_qid" class="input" placeholder="Q12345" autocomplete="off" />
+          <input type="text" name="wikidata_qid" class="input" placeholder="Q12345" autocomplete="off" value="${escapeHtml(savedQid)}" />
         </label>
         <div class="rail__create-row">
           <label class="field">
@@ -349,6 +352,7 @@ function openCreateForm(row) {
   dataTr.after(tr);
 
   const form = tr.querySelector('.js-create-form');
+  if (savedQid) form.dataset.createdQid = savedQid;
   const heritage = form.querySelector('.js-create-heritage');
   const unescoField = form.querySelector('.js-unesco-field');
   const syncUnesco = () => {
@@ -388,8 +392,16 @@ async function handleCreateSubmit(form, row) {
 
   const finishResolve = async (qid) => {
     await resolveLog(row.id, qid);
+    delete createdQidsByLogId[row.id];
     closeCreateForm();
     await load();
+  };
+
+  const showCreateError = (err) => {
+    const qid = form.dataset.createdQid;
+    const extra = qid ? `（景点已创建 ${qid}，可再次保存以标记日志）` : '';
+    errEl.textContent = `补录失败: ${err.message}${extra}`;
+    errEl.hidden = false;
   };
 
   const setInFlight = (on) => {
@@ -403,8 +415,7 @@ async function handleCreateSubmit(form, row) {
     try {
       await finishResolve(form.dataset.createdQid);
     } catch (err) {
-      errEl.textContent = `补录失败: ${err.message}`;
-      errEl.hidden = false;
+      showCreateError(err);
     } finally {
       setInFlight(false);
     }
@@ -462,6 +473,7 @@ async function handleCreateSubmit(form, row) {
       qid = body.attraction?.wikidata_qid || qid;
       if (qid) {
         form.dataset.createdQid = qid;
+        createdQidsByLogId[row.id] = qid;
         const qidInput = form.querySelector('input[name="wikidata_qid"]');
         if (qidInput) qidInput.value = qid;
       }
@@ -470,8 +482,7 @@ async function handleCreateSubmit(form, row) {
 
     await finishResolve(qid);
   } catch (err) {
-    errEl.textContent = `补录失败: ${err.message}`;
-    errEl.hidden = false;
+    showCreateError(err);
   } finally {
     setInFlight(false);
   }
