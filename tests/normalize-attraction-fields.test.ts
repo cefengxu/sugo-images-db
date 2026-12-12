@@ -1,9 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { AppError } from '../src/errors.js';
 import {
+  generateLocalAttractionId,
   normalizeAttractionFields,
   normalizeWikidataQid,
 } from '../src/import/normalizeAttractionFields.js';
+
+describe('generateLocalAttractionId', () => {
+  it('fits VARCHAR(32)', () => {
+    const id = generateLocalAttractionId();
+    expect(id.length).toBeLessThanOrEqual(32);
+    expect(id).toMatch(/^QL_[a-f0-9]+$/i);
+  });
+});
 
 describe('normalizeWikidataQid', () => {
   it('normalizes case', () => {
@@ -40,7 +49,8 @@ describe('normalizeAttractionFields manual create', () => {
       },
       { forManualCreate: true },
     );
-    expect(row!.wikidata_qid).toMatch(/^QL_[a-f0-9]{32}$/);
+    expect(row!.wikidata_qid.length).toBeLessThanOrEqual(32);
+    expect(row!.wikidata_qid).toMatch(/^QL_[a-f0-9]+$/i);
     const meta = JSON.parse(row!.meta_json);
     expect(meta.local_id).toBe(true);
     expect(meta.created_via).toBe('admin');

@@ -62,7 +62,8 @@ export function normalizeWikidataQid(raw: unknown): string | null {
 }
 
 export function generateLocalAttractionId(): string {
-  return `QL_${randomUUID().replace(/-/g, '')}`;
+  // VARCHAR(32): "QL_" (3) + 29 hex from UUID without dashes.
+  return `QL_${randomUUID().replace(/-/g, '').slice(0, 29)}`;
 }
 
 /**
