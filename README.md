@@ -104,10 +104,11 @@ GET /api/v1/lookup?name=Eiffel%20Tower
 
 ### `lookup_query_logs`
 
-- **写入**：`GET /api/v1/lookup`（主路径）；`npm run import:lookup-logs`（从 `logs/lookup/*.jsonl` 批量导入；无独立 PUT/PATCH 更新行内容）
-- **读取**：`GET /api/lookup-logs?page=&pageSize=` → `{ summary, page, pageSize, total, items }`（`summary` 含 `ok` / `miss` / `ambiguous` 计数与 3 位小数占比）
+- **写入**：`GET /api/v1/lookup`（主路径）；`npm run import:lookup-logs`（从 `logs/lookup/*.jsonl` 批量导入）
+- **读取**：`GET /api/lookup-logs?page=&pageSize=` → `{ summary, page, pageSize, total, items }`（`summary` 含 `ok` / `miss` / `ambiguous` 计数与 3 位小数占比；仍只按 `match_status` 统计，`resolved` 不改变命中率口径）
+- **处理**：`PATCH /api/lookup-logs/:id/resolve` → body `{ "wikidata_qid" }`；将 `miss` 日志标为已处理（写 `resolved_at` / `resolved_qid`）；幂等（已 resolved 再调仍成功）；仅 `miss` 可 resolve
 - **删除**：`DELETE /api/lookup-logs/:id` → `{ ok: true }`；不存在则 404
-- UI：`http://127.0.0.1:1016/lookup-logs.html`
+- UI：`http://127.0.0.1:1016/lookup-logs.html`；`miss` 行可「补录」（页内展开，预填后 `POST /api/attractions` 再 resolve）；已 resolved 仍出现在列表；噪声继续「删」
 
 **日志列表 `items[]` 字段（含新增 `name_zh`）：**
 
@@ -123,7 +124,9 @@ GET /api/v1/lookup?name=Eiffel%20Tower
   "qids": ["Q243"],
   "duration_ms": 42,
   "error": null,
-  "country": null
+  "country": null,
+  "resolved_at": null,
+  "resolved_qid": null
 }
 ```
 
@@ -146,6 +149,7 @@ GET /api/v1/lookup?name=Eiffel%20Tower
 | DELETE | `/api/images/:id` | 硬删除图片（删库行 + OSS 对象） |
 | GET | `/api/v1/lookup?name=&name_zh=` | 对外身份检索并写入 `lookup_query_logs`；`name_zh` 可选，详见上一节「对外 lookup」 |
 | GET | `/api/lookup-logs?page=&pageSize=` | 查询日志分页 + `summary`；详见上一节「lookup_query_logs」 |
+| PATCH | `/api/lookup-logs/:id/resolve` | 将 `miss` 日志标为已处理；body `{ "wikidata_qid" }`；幂等；详见「lookup_query_logs」 |
 | DELETE | `/api/lookup-logs/:id` | 硬删除一条查询日志；详见上一节「lookup_query_logs」 |
 
 列表地理筛选：`country` 精确匹配 `country_primary_zh`；仅传 `continent` 时匹配该洲映射国家（`其他` 为未映射或空）。二者与 `q` / `filter` 可叠加。
