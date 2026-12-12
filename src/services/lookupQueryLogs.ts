@@ -37,6 +37,8 @@ export type LookupQueryLogRow = {
   duration_ms: number;
   error: string | null;
   country: string | null;
+  resolved_at: string | null;
+  resolved_qid: string | null;
 };
 
 export type LookupQueryLogListResult = {
@@ -203,7 +205,7 @@ export async function listLookupQueryLogs(opts?: {
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT id, queried_at, name, name_norm, name_zh, match_status, result_count, qids,
-            duration_ms, error, country
+            duration_ms, error, country, resolved_at, resolved_qid
      FROM lookup_query_logs
      ORDER BY queried_at DESC, id DESC
      LIMIT :limit OFFSET :offset`,
@@ -222,9 +224,63 @@ export async function listLookupQueryLogs(opts?: {
     duration_ms: Number((row as any).duration_ms) || 0,
     error: (row as any).error == null ? null : String((row as any).error),
     country: (row as any).country == null ? null : String((row as any).country),
+    resolved_at: (row as any).resolved_at == null ? null : toIso((row as any).resolved_at),
+    resolved_qid: (row as any).resolved_qid == null ? null : String((row as any).resolved_qid),
   }));
 
   return { summary, page, pageSize, total: summary.total, items };
+}
+
+export async function resolveLookupQueryLog(
+  id: number,
+  wikidata_qid: string,
+): Promise<{ ok: true; id: number; resolved_at: string; resolved_qid: string }> {
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new AppError(400, 'VALIDATION', 'invalid id');
+  }
+  const qid = String(wikidata_qid ?? '').trim();
+  if (!qid) {
+    throw new AppError(400, 'VALIDATION', 'wikidata_qid required');
+  }
+  if (qid.length > 32) {
+    throw new AppError(400, 'VALIDATION', 'wikidata_qid too long');
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, match_status, resolved_at, resolved_qid
+     FROM lookup_query_logs WHERE id = :id`,
+    { id },
+  );
+  const row = rows[0] as RowDataPacket | undefined;
+  if (!row) {
+    throw new AppError(404, 'NOT_FOUND', 'lookup log not found');
+  }
+  if (String((row as any).match_status) !== 'miss') {
+    throw new AppError(400, 'VALIDATION', 'only miss logs can be resolved');
+  }
+  if ((row as any).resolved_at != null) {
+    return {
+      ok: true,
+      id,
+      resolved_at: toIso((row as any).resolved_at),
+      resolved_qid: String((row as any).resolved_qid ?? ''),
+    };
+  }
+
+  const resolved_at = new Date();
+  await pool.query<ResultSetHeader>(
+    `UPDATE lookup_query_logs
+     SET resolved_at = :resolved_at, resolved_qid = :resolved_qid
+     WHERE id = :id AND resolved_at IS NULL`,
+    { id, resolved_at, resolved_qid: qid },
+  );
+
+  return {
+    ok: true,
+    id,
+    resolved_at: resolved_at.toISOString(),
+    resolved_qid: qid,
+  };
 }
 
 export async function deleteLookupQueryLog(id: number): Promise<void> {

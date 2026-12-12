@@ -203,6 +203,8 @@ describe('listLookupQueryLogs', () => {
             duration_ms: 10,
             error: null,
             country: null,
+            resolved_at: null,
+            resolved_qid: null,
           },
         ],
       ]);
@@ -218,8 +220,12 @@ describe('listLookupQueryLogs', () => {
     expect(out.items[0].queried_at).toBe('2026-12-07T07:00:00.000Z');
     expect(out.items[0].name_zh).toBe('埃菲尔铁塔');
     expect(out.items[0].qids).toEqual(['Q2']);
+    expect(out.items[0].resolved_at).toBeNull();
+    expect(out.items[0].resolved_qid).toBeNull();
     const [listSql] = query.mock.calls[1] as [string, Record<string, unknown>];
     expect(listSql).toMatch(/name_zh/i);
+    expect(listSql).toMatch(/resolved_at/i);
+    expect(listSql).toMatch(/resolved_qid/i);
     const [, listParams] = query.mock.calls[1] as [string, Record<string, unknown>];
     expect(listParams.limit).toBe(200);
     expect(listParams.offset).toBe(0);
@@ -236,6 +242,79 @@ describe('listLookupQueryLogs', () => {
     const [, listParams] = query.mock.calls[1] as [string, Record<string, unknown>];
     expect(listParams.limit).toBe(50);
     expect(listParams.offset).toBe(0);
+  });
+});
+
+describe('resolveLookupQueryLog', () => {
+  beforeEach(() => {
+    query.mockReset();
+    vi.resetModules();
+  });
+
+  it('resolves a miss row', async () => {
+    query
+      .mockResolvedValueOnce([
+        [{ id: 7, match_status: 'miss', resolved_at: null, resolved_qid: null }],
+      ])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const { resolveLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    const out = await resolveLookupQueryLog(7, 'QL_abc');
+    expect(out.ok).toBe(true);
+    expect(out.id).toBe(7);
+    expect(out.resolved_qid).toBe('QL_abc');
+    expect(out.resolved_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    const [updateSql, updateParams] = query.mock.calls[1] as [string, Record<string, unknown>];
+    expect(updateSql).toMatch(/UPDATE lookup_query_logs/i);
+    expect(updateSql).toMatch(/resolved_at IS NULL/i);
+    expect(updateParams.resolved_qid).toBe('QL_abc');
+    expect(updateParams.id).toBe(7);
+  });
+
+  it('is idempotent when already resolved', async () => {
+    const when = new Date('2026-12-12T01:00:00.000Z');
+    query.mockResolvedValueOnce([
+      [{ id: 7, match_status: 'miss', resolved_at: when, resolved_qid: 'QL_old' }],
+    ]);
+    const { resolveLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    const out = await resolveLookupQueryLog(7, 'QL_new');
+    expect(out).toEqual({
+      ok: true,
+      id: 7,
+      resolved_at: '2026-12-12T01:00:00.000Z',
+      resolved_qid: 'QL_old',
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects non-miss', async () => {
+    query.mockResolvedValueOnce([
+      [{ id: 7, match_status: 'ok', resolved_at: null, resolved_qid: null }],
+    ]);
+    const { resolveLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    const { AppError } = await import('../src/errors.js');
+    await expect(resolveLookupQueryLog(7, 'QL_x')).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION',
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws NOT_FOUND when missing', async () => {
+    query.mockResolvedValueOnce([[]]);
+    const { resolveLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await expect(resolveLookupQueryLog(99, 'QL_x')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('rejects blank wikidata_qid', async () => {
+    const { resolveLookupQueryLog } = await import('../src/services/lookupQueryLogs.js');
+    await expect(resolveLookupQueryLog(7, '  ')).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION',
+    });
+    expect(query).not.toHaveBeenCalled();
   });
 });
 
