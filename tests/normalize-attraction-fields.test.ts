@@ -3,6 +3,7 @@ import { AppError } from '../src/errors.js';
 import {
   generateLocalAttractionId,
   normalizeAttractionFields,
+  normalizeLocalAttractionQid,
   normalizeWikidataQid,
 } from '../src/import/normalizeAttractionFields.js';
 
@@ -24,6 +25,22 @@ describe('normalizeWikidataQid', () => {
   });
 });
 
+describe('normalizeLocalAttractionQid', () => {
+  it('normalizes case and keeps hex', () => {
+    expect(normalizeLocalAttractionQid('ql_AbCd')).toBe('QL_abcd');
+  });
+
+  it('rejects empty as null', () => {
+    expect(normalizeLocalAttractionQid('  ')).toBeNull();
+  });
+
+  it('rejects too long or illegal shapes', () => {
+    expect(() => normalizeLocalAttractionQid(`QL_${'a'.repeat(30)}`)).toThrow(AppError);
+    expect(() => normalizeLocalAttractionQid('QL_zzz')).toThrow(AppError);
+    expect(() => normalizeLocalAttractionQid('QL_')).toThrow(AppError);
+  });
+});
+
 describe('normalizeAttractionFields manual create', () => {
   it('uses provided QID and derives country_primary_zh', () => {
     const row = normalizeAttractionFields(
@@ -39,6 +56,34 @@ describe('normalizeAttractionFields manual create', () => {
     const meta = JSON.parse(row!.meta_json);
     expect(meta.source).toBe('manual');
     expect(meta.local_id).toBeUndefined();
+  });
+
+  it('accepts explicit QL_ local id', () => {
+    const row = normalizeAttractionFields(
+      {
+        wikidata_qid: 'QL_abc123',
+        name_en: 'Somewhere',
+        countries_zh: '日本',
+      },
+      { forManualCreate: true },
+    );
+    expect(row!.wikidata_qid).toBe('QL_abc123');
+    expect(row!.wikidata_qid.length).toBeLessThanOrEqual(32);
+    const meta = JSON.parse(row!.meta_json);
+    expect(meta.local_id).toBe(true);
+  });
+
+  it('rejects illegal QL_ on manual create', () => {
+    expect(() =>
+      normalizeAttractionFields(
+        {
+          wikidata_qid: 'QL_not-hex!',
+          name_en: 'Somewhere',
+          countries_zh: '日本',
+        },
+        { forManualCreate: true },
+      ),
+    ).toThrow(AppError);
   });
 
   it('generates QL_ id when qid empty', () => {

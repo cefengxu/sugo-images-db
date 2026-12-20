@@ -61,6 +61,16 @@ export function normalizeWikidataQid(raw: unknown): string | null {
   return `Q${qid.slice(1)}`;
 }
 
+/** Accept explicit local ids: QL_ + 1..29 hex (≤ VARCHAR(32)). */
+export function normalizeLocalAttractionQid(raw: unknown): string | null {
+  const qid = String(raw ?? '').trim();
+  if (!qid) return null;
+  if (!/^QL_[a-f0-9]{1,29}$/i.test(qid)) {
+    throw new AppError(400, 'VALIDATION', 'local wikidata_qid must look like QL_<hex>');
+  }
+  return `QL_${qid.slice(3).toLowerCase()}`;
+}
+
 export function generateLocalAttractionId(): string {
   // VARCHAR(32): "QL_" (3) + 29 hex from UUID without dashes.
   return `QL_${randomUUID().replace(/-/g, '').slice(0, 29)}`;
@@ -80,12 +90,15 @@ export function normalizeAttractionFields(
   let qid: string;
   let localId = false;
   if (forManual) {
-    const provided = normalizeWikidataQid(row.wikidata_qid);
-    if (provided) {
-      qid = provided;
-    } else {
+    const rawQid = String(row.wikidata_qid ?? '').trim();
+    if (!rawQid) {
       qid = generateLocalAttractionId();
       localId = true;
+    } else if (/^QL_/i.test(rawQid)) {
+      qid = normalizeLocalAttractionQid(rawQid)!;
+      localId = true;
+    } else {
+      qid = normalizeWikidataQid(rawQid)!;
     }
   } else {
     qid = String(row.wikidata_qid || '').trim();

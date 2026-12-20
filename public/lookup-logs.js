@@ -211,6 +211,21 @@ function closeCreateForm() {
   expandedId = null;
 }
 
+/** Local QL_ id ≤32 chars. Avoids crypto.randomUUID (secure-context only; breaks on http://IP). */
+function generateLocalQid() {
+  let hex = '';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(15);
+    crypto.getRandomValues(bytes);
+    hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 29);
+  } else {
+    while (hex.length < 29) {
+      hex += Math.floor(Math.random() * 16).toString(16);
+    }
+  }
+  return `QL_${hex}`;
+}
+
 function typeOptions() {
   const types = [
     '国家公园',
@@ -266,6 +281,7 @@ function openCreateForm(row) {
   const prefEn = row.name || '';
   const prefCountry = row.country || '';
   const savedQid = createdQidsByLogId[row.id] || '';
+  const defaultQid = savedQid || generateLocalQid();
 
   const tr = document.createElement('tr');
   tr.className = 'logs-create-row';
@@ -274,8 +290,8 @@ function openCreateForm(row) {
     <td colspan="11">
       <form class="logs-create-form js-create-form">
         <label class="field">
-          <span class="field__label">Wikidata QID（可空，空则自动 QL_）</span>
-          <input type="text" name="wikidata_qid" class="input" placeholder="Q12345" autocomplete="off" value="${escapeHtml(savedQid)}" />
+          <span class="field__label">Wikidata QID（默认已填本地 QL_，可改为真实 Q 号）</span>
+          <input type="text" name="wikidata_qid" class="input" placeholder="Q12345" autocomplete="off" value="${escapeHtml(defaultQid)}" />
         </label>
         <div class="rail__create-row">
           <label class="field">
